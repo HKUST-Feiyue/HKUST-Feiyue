@@ -37,6 +37,8 @@ also have explicit shared-schema length caps. No database or attachments.
 
 Successful creation returns HTTP 201:
 `{"ok":true,"issueUrl":"https://github.com/.../issues/123"}`.
+Validation failures return HTTP 400 with `validation: {field, code}`; length errors include `limit` and `count`, and contact errors identify `row` and `part`. Responses never echo the submitted value. A lost Issue-creation response returns `code: "submission-unknown"`; the browser preserves content and offers the records link without automatically repeating the request.
+
 A success response means **an Issue exists**, not that the story was approved
 or published. Issues are public immediately, including any voluntarily
 provided contact information. The Issue body includes an auditable

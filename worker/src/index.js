@@ -89,37 +89,41 @@ async function readJSON(request) {
   return data;
 }
 
-function validate(payload) {
-  if (payload.version !== 1 || !schema.categories.some(({ id }) => id === payload.category))
-    return null;
+function validate(payload, report = () => null) {
+  const invalid = (field, code = "invalid", details = {}) => report({field, code, ...details});
+  if (payload.version !== 1) return invalid(null);
+  if (!schema.categories.some(({ id }) => id === payload.category)) return invalid('category');
   if (typeof payload.turnstileToken !== 'string' ||
-      payload.turnstileToken.length < 1 || payload.turnstileToken.length > 2048) return null;
+      payload.turnstileToken.length < 1 || payload.turnstileToken.length > 2048) return invalid(null);
   const allowed = new Set(['version', 'turnstileToken', ...schema.fields.map(field => field.name)]);
-  if (Object.keys(payload).some(key => !allowed.has(key))) return null;
+  if (Object.keys(payload).some(key => !allowed.has(key))) return invalid(null);
   const record = { version: 1 };
   for (const field of schema.fields) {
     const value = Object.hasOwn(payload, field.name) ? payload[field.name] : (field.name === 'contact' ? [] : '');
     if (field.name === 'contact') {
-      if (!Array.isArray(value) || value.length > field.maxItems) return null;
+      if (!Array.isArray(value) || value.length > field.maxItems) return invalid('contact');
       const contacts = [];
-      for (const row of value) {
-        if (!row || typeof row !== 'object' || Array.isArray(row) || Object.keys(row).sort().join(',') !== 'type,value') return null;
-        if (typeof row.type !== 'string' || typeof row.value !== 'string' || CONTROL.test(row.type + row.value)) return null;
+      for (const [rowIndex, row] of value.entries()) {
+        if (!row || typeof row !== 'object' || Array.isArray(row) || Object.keys(row).sort().join(',') !== 'type,value') return invalid('contact');
+        if (typeof row.type !== 'string' || typeof row.value !== 'string' || CONTROL.test(row.type + row.value)) return invalid('contact');
         const clean = { type: row.type.trim(), value: row.value.trim() };
-        if ([...clean.type].length > field.typeMaxLength || [...clean.value].length > field.valueMaxLength) return null;
+        for (const [part, limit] of [['type', field.typeMaxLength], ['value', field.valueMaxLength]]) {
+          const count = [...clean[part]].length;
+          if (count > limit) return invalid('contact', 'length', {limit, count, row: rowIndex, part});
+        }
         if (!clean.type && !clean.value) continue;
-        if (!clean.type || !clean.value) return null;
+        if (!clean.type || !clean.value) return invalid('contact');
         contacts.push(clean);
       }
       record.contact = contacts;
       continue;
     }
-    if (typeof value !== 'string' || CONTROL.test(value)) return null;
+    if (typeof value !== 'string' || CONTROL.test(value)) return invalid(field.name);
     const clean = value.trim();
-    if (field.required && !clean) return null;
-    if (field.maxLength && [...clean].length > field.maxLength) return null;
-    if (field.pattern && clean && !(new RegExp('^(?:' + field.pattern + ')$')).test(clean)) return null;
-    if (field.options && !field.options.some(option => option.value === clean)) return null;
+    if (field.required && !clean) return invalid(field.name, 'required');
+    if (field.maxLength && [...clean].length > field.maxLength) return invalid(field.name, 'length', {limit:field.maxLength, count:[...clean].length});
+    if (field.pattern && clean && !(new RegExp('^(?:' + field.pattern + ')$')).test(clean)) return invalid(field.name);
+    if (field.options && !field.options.some(option => option.value === clean)) return invalid(field.name);
     record[field.name] = clean;
   }
   return record;
@@ -187,8 +191,9 @@ export default {
     let payload;
     try { payload = await readJSON(request); }
     catch { return reject('投稿数据无效或过长。'); }
-    const record = validate(payload);
-    if (!record) return reject('请检查投稿字段及内容长度。');
+    let validation;
+    const record = validate(payload, detail => { validation = detail; return null; });
+    if (!record) return respond({ok:false, message:validation.field ? '请修改标出的投稿内容。' : '投稿格式已更新，请保留草稿并刷新页面。', validation}, 400, origin);
 
     let verification;
     try {
@@ -211,9 +216,12 @@ export default {
       return reject('人机验证失败或已过期。', 403);
 
     let issue;
+    let sent = false;
     try {
       const key = await appSigningKey(env);
       const token = await installationToken(env, key);
+      const body = JSON.stringify(await issueFor(record, key));
+      sent = true;
       const response = await fetch('https://api.github.com/repos/' + REPOSITORY + '/issues', {
         method: 'POST',
         headers: {
@@ -222,17 +230,18 @@ export default {
           'X-GitHub-Api-Version': '2022-11-28',
           'User-Agent': 'HKUST-Feiyue-Submission'
         },
-        body: JSON.stringify(await issueFor(record, key)),
+        body,
         signal: AbortSignal.timeout(10000)
       });
-      if (!response.ok) throw Error('GitHub issue creation failed: ' + response.status);
+      if (!response.ok) return reject('投稿服务暂不可用，内容已保留，请稍后重试。', 503);
       issue = await response.json();
       if (typeof issue.html_url !== 'string' ||
           !issue.html_url.startsWith('https://github.com/' + REPOSITORY + '/issues/'))
         throw Error('Invalid GitHub response');
     } catch (cause) {
       console.error('Submission failed', String(cause));
-      return reject('投稿暂未能保存，请稍后重试。', 503);
+      if (!sent) return reject('投稿服务暂不可用，内容已保留，请稍后重试。', 503);
+      return respond({ok:false, code:'submission-unknown', message:'暂时无法确认是否收到，内容已保留。请先查看投稿记录，再决定是否重试。'}, 503, origin);
     }
     return respond({ ok: true, issueUrl: issue.html_url }, 201, origin);
   }

@@ -608,15 +608,9 @@ html:has(.search-dialog[open]) :is(main, .site-footer, .campus-banner) { visibil
   margin-top: 6px;
 }
 
-.select-error {
-  display: block;
-  margin-top: 6px;
-  color: var(--text);
-}
-
 .select-trigger[aria-invalid=true] {
-  border-color: var(--accent);
-  outline: 2px solid var(--accent);
+  border-color: #b62f37;
+  outline: 2px solid #b62f37;
   outline-offset: 2px;
 }
 
@@ -740,20 +734,6 @@ html:has(.search-dialog[open]) :is(main, .site-footer, .campus-banner) { visibil
   color: var(--text);
 }
 
-.notice {
-  background: var(--soft);
-  padding: 14px 16px;
-  border-radius: 11px;
-  margin-bottom: 22px;
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.notice p {
-  margin: 5px 0 0;
-  color: var(--muted);
-}
-
 .field {
   display: grid;
   gap: 8px;
@@ -872,20 +852,14 @@ html:has(.search-dialog[open]) :is(main, .site-footer, .campus-banner) { visibil
   background: transparent;
 }
 
-.submission-checkpoint-heading strong {
-  font-size: 16px;
-  color: var(--text);
-}
-
 .submission-checkpoint-heading p {
   font-size: 13px;
   line-height: 1.7;
   color: var(--muted);
-  margin: 4px 0 0;
+  margin: 0;
 }
 
 .submission-turnstile {
-  min-height: 65px;
   max-width: 100%;
   overflow: visible;
 }
@@ -906,19 +880,30 @@ html:has(.search-dialog[open]) :is(main, .site-footer, .campus-banner) { visibil
   overflow-wrap: anywhere;
 }
 
-.submission-checkpoint-actions p[data-state=error] {
+.submission-checkpoint-actions p:is([data-state=error], [data-state=unknown]) {
   color: #b62f37;
 }
 
-.submission-checkpoint-actions p[data-state=success] {
-  color: #187d4b;
-}
+
 
 .submission-checkpoint-actions a {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.field-error, .select-error { display: block; margin-top: 6px; font-size: 13px; line-height: 1.5; color: #b62f37; }
+[aria-invalid=true]:is(input, textarea) { border-color: #b62f37; }
+.form-error-summary { border-left: 2px solid #b62f37; padding-left: 16px; margin-bottom: 24px; }
+.form-error-summary h2 { font-size: 16px; margin: 0 0 8px; }
+.form-error-summary ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.form-error-summary a { color: #b62f37; text-decoration: underline; }
+.submission-receipt { padding: 28px 0; border-top: 1px solid var(--line); }
+.receipt-check { font-size: 24px; color: var(--accent); }
+.submission-receipt h2 { font-size: 24px; margin: 8px 0; }
+.submission-receipt p { color: var(--muted); margin: 0 0 20px; }
+.receipt-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; }
+.receipt-actions .primary-button { display: inline-flex; align-items: center; }
 
 .preview {
   margin-top: 30px;

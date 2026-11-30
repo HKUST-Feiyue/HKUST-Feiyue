@@ -62,7 +62,7 @@
           trigger.disabled = select.disabled;
           trigger.classList.toggle('is-placeholder', select.value === '');
           options.forEach(option => option.setAttribute('aria-selected', String(option.dataset.value === select.value)));
-          if (!error.hidden) error.textContent = select.value ? select.validationMessage : select.options[0].textContent;
+          if (!error.hidden) error.textContent = select.validationMessage;
         };
         const position = () => {
           const rect = trigger.getBoundingClientRect();

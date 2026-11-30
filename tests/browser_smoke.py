@@ -409,12 +409,12 @@ def main(root=ROOT):
                     assert page.locator("#preview .article-body strong").count() == 1, page.locator("#preview-text").inner_html()
                     assert page.locator("#preview .article-body strong").inner_text() == "Test body"
                     assert not page.evaluate("Boolean(window.__unsafe)")
-                    assert "公開 GitHub Issue" in page.locator(".notice").inner_text()
+                    assert "公開 GitHub Issue" in page.locator(".submission-checkpoint-heading").inner_text()
                     assert page.locator(".form-wrap").evaluate("el => getComputedStyle(el).borderTopWidth") == "0px"
                     assert page.locator(".form-wrap").evaluate("el => getComputedStyle(el).boxShadow") == "none"
                     assert page.locator("#submit-button").is_visible()
                     assert page.locator("#submit-button").is_disabled()
-                    assert page.locator("#submit-button").inner_text() == "投稿分享"
+                    assert page.locator("#submit-button").inner_text() == "確認並投稿"
                     assert "暫未開放" in page.locator("#submission-status").inner_text()
                     page.reload(wait_until="networkidle")
                     page.wait_for_selector("#body")
@@ -605,59 +605,8 @@ def main(root=ROOT):
             assert 'category=research' in page.url and 'degree=' not in page.url
             assert page.locator('.article-item:visible').count() == 1
             context.close()
-            # Mocked public mode: confirm the complete browser payload/feedback
-            # without contacting Cloudflare or opening an actual GitHub Issue.
-            context = browser.new_context()
-            context.add_init_script("localStorage.setItem('hkust-feiyue-lang', 'zh')")
-            page = context.new_page()
-            submissions = []
-            page.route("**/assets/js/submission-config.js*", lambda route: route.fulfill(
-                content_type="application/javascript",
-                body="window.HKUST_SUBMISSION_CONFIG={enabled:true,apiEndpoint:'https://hkust-feiyue-submissions.futseyi.workers.dev/submit',turnstileSiteKey:'test-site-key'};"
-            ))
-            page.route("https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit",
-                       lambda route: route.fulfill(content_type="application/javascript",
-                           body="window.turnstileLanguages=[];window.turnstileResponseFields=[];window.turnstile={render:(host,o)=>{window.turnstileLanguages.push(o.language);window.turnstileResponseFields.push(o['response-field']);host.replaceChildren();if(o['response-field']!==false){const input=document.createElement('input');input.type='hidden';input.name='cf-turnstile-response';input.value='test-token';host.append(input);}setTimeout(()=>o.callback(),0);return 'test-widget';},getResponse:()=> 'test-token',reset:()=>{},remove:()=>{}};"))
-            def accept_submission(route):
-                payload = route.request.post_data_json
-                allowed = {field["name"] for field in json.loads((ROOT / "data/schema.json").read_text(encoding="utf-8"))["fields"]} | {"version", "turnstileToken"}
-                assert set(payload) == allowed, set(payload) - allowed
-                submissions.append(payload)
-                route.fulfill(status=201, content_type="application/json",
-                              headers={"Access-Control-Allow-Origin": base},
-                              body=json.dumps({"ok": True, "issueUrl": "https://github.com/HKUST-Feiyue/HKUST-Feiyue/issues/57"}))
-            page.route("https://hkust-feiyue-submissions.futseyi.workers.dev/submit", accept_submission)
-            page.goto(base + "/submit.html", wait_until="networkidle")
-            page.wait_for_selector("#body")
-            page.locator("#category").select_option("career")
-            page.locator("#author").fill("測試同學")
-            page.locator("#year").fill("2026")
-            page.locator("#term").select_option("fall")
-            page.locator('[name="campus"][value="gz"]').check()
-            page.locator("#degree").select_option("MPhil")
-            page.locator("#field").fill("某專業")
-            page.locator("#destination").fill("某公司")
-            page.locator("#body").fill("## 完整經歷\\n\\n測試內容")
-            page.wait_for_function("!document.querySelector('#submit-button').disabled", timeout=10000)
-            page.locator(".language-toggle").click()
-            assert page.locator("#body").input_value() == "## 完整經歷\\n\\n測試內容"
-            page.wait_for_function("!document.querySelector('#submit-button').disabled")
-            page.locator("#submit-button").click()
-            page.get_by_text("View submission").wait_for()
-            page.locator(".language-toggle").click()
-            page.get_by_text("查看投稿記錄").wait_for()
-            assert page.locator("#submission-status").get_attribute("data-state") == "success"
-            assert page.locator("#submit-button").inner_text() == "投稿分享"
-            assert len(submissions) == 1
-            assert submissions[0]["category"] == "career"
-            assert submissions[0]["campus"] == "gz"
-            assert submissions[0]["field"] == "某專業"
-            assert submissions[0]["turnstileToken"] == "test-token"
-            assert page.evaluate('window.turnstileLanguages') == ['zh-TW', 'en', 'zh-TW']
-            assert page.evaluate('window.turnstileResponseFields') == [False, False, False]
-            assert page.locator('[name=cf-turnstile-response]').count() == 0
-            assert page.locator("#author").input_value() == ""
-            context.close()
+            from submission_browser import check_submission
+            check_submission(playwright, base)
             # The actual preview server must not load Turnstile on localhost.
             preview_server = ThreadingHTTPServer(("127.0.0.1", 0), partial(PreviewHandler, directory=str(ROOT / "_site")))
             preview_worker = Thread(target=preview_server.serve_forever, daemon=True)
