@@ -184,13 +184,6 @@
         });
         select.addEventListener('selectsync', sync);
         select.addEventListener('optionschange', rebuild);
-        select.addEventListener('invalid', event => {
-          event.preventDefault();
-          error.hidden = false;
-          sync();
-          trigger.setAttribute('aria-invalid', 'true');
-          if (!select.form.querySelector('[aria-invalid="true"]:focus')) trigger.focus();
-        });
         select.form?.addEventListener('reset', () => requestAnimationFrame(() => {
           close();
           error.hidden = true;

@@ -434,7 +434,7 @@
       if (control.id === 'body' && control.hidden) bodyPreviewButton.click();
       const target = control.classList.contains('select-native') ? control.parentElement.querySelector('.select-trigger') : control;
       target.focus({preventScroll: true});
-      target.scrollIntoView({block: 'center'});
+      document.getElementById((control.id || control.name) + '-error').scrollIntoView({block: 'center'});
     };
     const showError = (control, message) => {
       control.setCustomValidity(message);

@@ -73,6 +73,7 @@ def check_submission(playwright, base):
             page.locator('#submit-button').click()
             assert page.locator('#body').is_visible()
             assert '8001' in page.locator('#body-error').inner_text()
+            assert page.locator('#body-error').evaluate('el=>{const r=el.getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight;}')
             assert page.locator('#body').evaluate('el=>document.activeElement===el')
             page.locator('#body').fill('## Journey\n\nIndependent submission fixture.')
             page.evaluate('window.qaAuto=false')
