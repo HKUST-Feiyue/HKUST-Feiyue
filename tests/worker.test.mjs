@@ -173,3 +173,22 @@ test('distinguishes unknown receipt without retrying Issue creation', async () =
     assert.equal(calls,3);
   } finally {globalThis.fetch=originalFetch;console.error=originalError;}
 });
+test('reports a refused request as a service error, not an unknown receipt', async () => {
+  const originalFetch=globalThis.fetch, originalError=console.error;
+  let failToken=false;
+  globalThis.fetch=async url=>{
+    if(String(url).includes('turnstile')) return Response.json({success:true,hostname:'hkust-feiyue.github.io',action:'hkust_feiyue_submit'});
+    if(String(url).includes('access_tokens')) return failToken ? Response.json({}, {status:503}) : Response.json({token:'test-token'});
+    return Response.json({}, {status:422});
+  };
+  console.error=()=>{};
+  try {
+    const env={SUBMISSIONS_DISABLED:'false',SUBMISSION_MODE:'public',...appEnv,TURNSTILE_SECRET:'test',SUBMISSION_LIMITER:{limit:async()=>({success:true})}};
+    for(const failure of [false,true]) {
+      failToken=failure;
+      const response=await worker.fetch(request(),env);
+      assert.equal(response.status,503);
+      assert.equal((await response.json()).code,undefined);
+    }
+  } finally {globalThis.fetch=originalFetch;console.error=originalError;}
+});

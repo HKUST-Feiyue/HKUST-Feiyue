@@ -27,6 +27,7 @@ def check_submission(playwright, base):
         browser = engine.launch()
         for width in (320, 1440):
             context = browser.new_context(viewport={'width':width,'height':900}, reduced_motion='reduce')
+            context.add_init_script("localStorage.setItem('hkust-theme','" + ('dark' if width == 320 else 'light') + "')")
             page = context.new_page()
             errors, submissions, pending = [], [], []
             mode = 'success'
@@ -59,6 +60,13 @@ def check_submission(playwright, base):
             assert page.locator('#submit-button').is_enabled()
             page.locator('#submit-button').click()
             assert page.locator('#submission-errors').is_visible()
+            assert page.locator('#submission-errors a').first.evaluate(r"""el=>{
+                const rgb=value=>value.match(/[\d.]+/g).slice(0,3).map(Number);
+                const luminance=values=>values.map(x=>{x/=255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4;}).reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0);
+                const a=luminance(rgb(getComputedStyle(el).color)),b=luminance(rgb(getComputedStyle(document.body).backgroundColor));
+                return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5;
+            }""")
+
             if engine.name == 'chromium': page.locator('#submission-errors').screenshot(path=str(output / f'submission-errors-{width}.png'))
             assert page.locator('#submission-errors').evaluate('el=>document.activeElement===el')
             assert page.locator('#author').get_attribute('aria-invalid') == 'true'

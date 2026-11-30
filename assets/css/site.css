@@ -6,6 +6,7 @@
   --surface: #fff;
   --text: #15263e;
   --muted: #60728b;
+  --error: #b62f37;
   --line: #e0e8f2;
   --accent: #155baf;
   --soft: #e9f2fd;
@@ -61,6 +62,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   --surface: #111e32;
   --text: #edf4ff;
   --muted: #a6b8cf;
+  --error: #f08a91;
   --line: #283b55;
   --accent: #7bb6ff;
   --soft: #172d4c;
@@ -609,8 +611,8 @@ html:has(.search-dialog[open]) :is(main, .site-footer, .campus-banner) { visibil
 }
 
 .select-trigger[aria-invalid=true] {
-  border-color: #b62f37;
-  outline: 2px solid #b62f37;
+  border-color: var(--error);
+  outline: 2px solid var(--error);
   outline-offset: 2px;
 }
 
@@ -881,7 +883,7 @@ html:has(.search-dialog[open]) :is(main, .site-footer, .campus-banner) { visibil
 }
 
 .submission-checkpoint-actions p:is([data-state=error], [data-state=unknown]) {
-  color: #b62f37;
+  color: var(--error);
 }
 
 
@@ -892,12 +894,12 @@ html:has(.search-dialog[open]) :is(main, .site-footer, .campus-banner) { visibil
   text-underline-offset: 3px;
 }
 
-.field-error, .select-error { display: block; margin-top: 6px; font-size: 13px; line-height: 1.5; color: #b62f37; }
-[aria-invalid=true]:is(input, textarea) { border-color: #b62f37; }
-.form-error-summary { border-left: 2px solid #b62f37; padding-left: 16px; margin-bottom: 24px; }
+.field-error, .select-error { display: block; margin-top: 6px; font-size: 13px; line-height: 1.5; color: var(--error); }
+[aria-invalid=true]:is(input, textarea) { border-color: var(--error); }
+.form-error-summary { border-left: 2px solid var(--error); padding-left: 16px; margin-bottom: 24px; }
 .form-error-summary h2 { font-size: 16px; margin: 0 0 8px; }
 .form-error-summary ul { margin: 0; padding-left: 20px; font-size: 14px; }
-.form-error-summary a { color: #b62f37; text-decoration: underline; }
+.form-error-summary a { color: var(--error); text-decoration: underline; }
 .submission-receipt { padding: 28px 0; border-top: 1px solid var(--line); }
 .receipt-check { font-size: 24px; color: var(--accent); }
 .submission-receipt h2 { font-size: 24px; margin: 8px 0; }
@@ -2247,6 +2249,7 @@ proportions; no composition, mask, crop or duplicate seal. */
   --surface: #111e32;
   --text: #edf4ff;
   --muted: #a6b8cf;
+  --error: #f08a91;
   --line: #283b55;
   --accent: #7bb6ff;
   --soft: #172d4c;
