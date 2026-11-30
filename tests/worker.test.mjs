@@ -140,3 +140,55 @@ test('requires an explicit Fall or Spring intake', async () => {
     assert.ok(issue.body.includes(term === 'fall' ? 'Fall' : 'Spring'));
   }
 });
+test('returns actionable field errors before verification', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw Error('Validation must run before external calls'); };
+  try {
+    const env = {SUBMISSIONS_DISABLED:'false',SUBMISSION_MODE:'public',...appEnv,TURNSTILE_SECRET:'test',SUBMISSION_LIMITER:{limit:async()=>({success:true})}};
+    const response = await worker.fetch(request({...valid,body:'x'.repeat(8001)}),env);
+    assert.equal(response.status,400);
+    const result = await response.json();
+    assert.deepEqual(result.validation,{field:'body',code:'length',limit:8000,count:8001});
+    assert.equal(JSON.stringify(result).includes('x'.repeat(20)),false);
+    const contact = await worker.fetch(request({...valid,contact:[{type:'Email',value:'x'.repeat(501)}]}),env);
+    assert.deepEqual((await contact.json()).validation,{field:'contact',code:'length',limit:500,count:501,row:0,part:'value'});
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('distinguishes unknown receipt without retrying Issue creation', async () => {
+  const originalFetch = globalThis.fetch, originalError = console.error;
+  let calls=0;
+  globalThis.fetch = async url => {
+    calls++;
+    if (String(url).includes('turnstile')) return Response.json({success:true,hostname:'hkust-feiyue.github.io',action:'hkust_feiyue_submit'});
+    if (String(url).includes('access_tokens')) return Response.json({token:'test-token'});
+    throw Error('Connection lost after sending the request');
+  };
+  console.error = () => {};
+  try {
+    const env={SUBMISSIONS_DISABLED:'false',SUBMISSION_MODE:'public',...appEnv,TURNSTILE_SECRET:'test',SUBMISSION_LIMITER:{limit:async()=>({success:true})}};
+    const response=await worker.fetch(request(),env);
+    assert.equal(response.status,503);
+    assert.equal((await response.json()).code,'submission-unknown');
+    assert.equal(calls,3);
+  } finally {globalThis.fetch=originalFetch;console.error=originalError;}
+});
+test('reports a refused request as a service error, not an unknown receipt', async () => {
+  const originalFetch=globalThis.fetch, originalError=console.error;
+  let failToken=false;
+  globalThis.fetch=async url=>{
+    if(String(url).includes('turnstile')) return Response.json({success:true,hostname:'hkust-feiyue.github.io',action:'hkust_feiyue_submit'});
+    if(String(url).includes('access_tokens')) return failToken ? Response.json({}, {status:503}) : Response.json({token:'test-token'});
+    return Response.json({}, {status:422});
+  };
+  console.error=()=>{};
+  try {
+    const env={SUBMISSIONS_DISABLED:'false',SUBMISSION_MODE:'public',...appEnv,TURNSTILE_SECRET:'test',SUBMISSION_LIMITER:{limit:async()=>({success:true})}};
+    for(const failure of [false,true]) {
+      failToken=failure;
+      const response=await worker.fetch(request(),env);
+      assert.equal(response.status,503);
+      assert.equal((await response.json()).code,undefined);
+    }
+  } finally {globalThis.fetch=originalFetch;console.error=originalError;}
+});

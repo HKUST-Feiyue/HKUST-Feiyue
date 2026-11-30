@@ -25,12 +25,17 @@
       const count = [...value.trim()].length;
       return limit && count > limit ? t('{field}最多{limit}字，目前{count}字。', {field: label, limit, count}) : '';
     };
-    const fieldError = (control, field) => field.required && !control.value.trim() ? t('请填写{field}', {field: field.label}) : textError(control.value, field.label, field.maxLength);
+    const fieldError = (control, field) => {
+      if (field.required && !control.value.trim()) return t('请填写{field}', {field: field.label});
+      if (field.pattern && !new RegExp('^(?:' + field.pattern + ')$').test(control.value.trim())) return t('{field}格式不正确。', {field: field.label});
+      return textError(control.value, field.label, field.maxLength);
+    };
     let contactRows;
+    let contactSequence = 0;
     const readContacts = () => [...contactRows.children].flatMap(row => {
       const [type, value] = row.querySelectorAll('input');
-      type.setCustomValidity(textError(type.value, '联系类型', type.maxLength));
-      value.setCustomValidity(textError(value.value, '联系信息', value.maxLength) || (Boolean(type.value.trim()) !== Boolean(value.value.trim()) ? t('请补全联系类型和联系信息') : ''));
+      type.setCustomValidity(textError(type.value, '联系类型', Number(type.dataset.maxLength)));
+      value.setCustomValidity(textError(value.value, '联系信息', Number(value.dataset.maxLength)) || (Boolean(type.value.trim()) !== Boolean(value.value.trim()) ? t('请补全联系类型和联系信息') : ''));
       return type.value.trim() || value.value.trim() ? [{type: type.value.trim(), value: value.value.trim()}] : [];
     });
     const values = () => ({...Object.fromEntries(new FormData(form)), contact: readContacts()});
@@ -87,6 +92,7 @@
         add.className = 'secondary-button';
         const addRow = () => {
           const row = make('div');
+          const rowId = ++contactSequence;
           row.className = 'contact-row';
           for (const [key, label, placeholder, limit] of [
             ['type', '联系类型', field.typePlaceholder, field.typeMaxLength],
@@ -97,7 +103,8 @@
             const input = make('input');
             input.type = 'text';
             input.dataset.contact = key;
-            input.maxLength = limit;
+            input.id = 'contact-' + rowId + '-' + key;
+            input.dataset.maxLength = limit;
             i18n.attribute(input, 'placeholder', placeholder);
             input.addEventListener('input', () => { row.querySelectorAll('input').forEach(node => node.setCustomValidity('')); });
             wrapper.append(input);
@@ -148,7 +155,6 @@
         }
       }
       if (field.name === 'category') category = control;
-      if (field.maxLength) control.maxLength = field.maxLength;
       if (field.placeholder) i18n.attribute(control, 'placeholder', field.placeholder);
       if (field.inputMode) control.inputMode = field.inputMode;
       if (field.pattern) control.pattern = field.pattern;
@@ -339,6 +345,12 @@
     } catch {}
     updateCategory();
     controls.forEach(control => control.dispatchEvent(new Event('selectsync')));
+    const bodyCount = make('small');
+    bodyCount.className = 'field-hint field-count';
+    controls.get('body').after(bodyCount);
+    const updateBodyCount = () => i18n.text(bodyCount, '{count} / {limit} 字', {count:[...controls.get('body').value.trim()].length,limit:schema.fields.find(field => field.name === 'body').maxLength});
+    updateBodyCount();
+    controls.get('body').addEventListener('input', updateBodyCount);
     const save = () => {
       hidePreview();
       if (bodyPreview && !bodyPreview.hidden) renderMarkdown(controls.get('body').value, bodyPreview);
@@ -346,10 +358,17 @@
         const draft = Object.fromEntries(new FormData(form));
         sessionStorage.setItem(draftKey, JSON.stringify(draft));
       } catch { i18n.text(draftStatus, '无法暂存草稿，请自行备份。'); }
+      if (validationStarted) validateForm(false);
     };
     form.addEventListener('input', save);
     form.addEventListener('change', save);
     form.addEventListener('reset', () => {
+      validationStarted = false;
+      requestAnimationFrame(updateBodyCount);
+      errorSummary.hidden = true;
+      form.querySelectorAll('[aria-invalid]').forEach(node => node.removeAttribute('aria-invalid'));
+      form.querySelectorAll('.field-error').forEach(node => { node.hidden = true; node.textContent = ''; });
+      controls.forEach(control => control.setCustomValidity(''));
       hidePreview();
       if (bodyPreview && !bodyPreview.hidden) bodyPreviewButton.click();
       try { sessionStorage.removeItem(draftKey); } catch {}
@@ -409,14 +428,73 @@
       nav.append(panel);
       return nav;
     };
-    const validateForm = () => {
+    let validationStarted = false;
+    const errorSummary = document.querySelector('#submission-errors');
+    const focusField = control => {
+      if (control.id === 'body' && control.hidden) bodyPreviewButton.click();
+      const target = control.classList.contains('select-native') ? control.parentElement.querySelector('.select-trigger') : control;
+      target.focus({preventScroll: true});
+      document.getElementById((control.id || control.name) + '-error').scrollIntoView({block: 'center'});
+    };
+    const showError = (control, message) => {
+      control.setCustomValidity(message);
+      const id = (control.id || control.name) + '-error';
+      let error = document.getElementById(id);
+      if (!error) {
+        error = make('small');
+        error.id = id;
+        error.className = 'field-error';
+        (control.closest('.field') || control.parentElement).append(error);
+      }
+      error.textContent = message;
+      error.hidden = !message;
+      const targets = [control];
+      if (control.classList.contains('select-native')) targets.push(control.parentElement.querySelector('.select-trigger'));
+      for (const target of targets) {
+        target.toggleAttribute('aria-invalid', Boolean(message));
+        if (message) target.setAttribute('aria-invalid', 'true');
+        target.setAttribute('aria-describedby', [...new Set((target.getAttribute('aria-describedby') || '').split(' ').filter(Boolean).concat(id))].join(' '));
+      }
+      return message ? {control, message} : null;
+    };
+    const renderSummary = errors => {
+      errorSummary.replaceChildren();
+      errorSummary.hidden = errors.length < 3;
+      if (errorSummary.hidden) return;
+      const heading = ui('h2', '请修改以下内容');
+      heading.id = 'submission-errors-title';
+      errorSummary.append(heading);
+      const list = make('ul');
+      for (const {control, message} of errors) {
+        const row = make('li');
+        const link = make('a', message);
+        link.href = '#' + (control.id || control.name);
+        link.addEventListener('click', event => { event.preventDefault(); focusField(control); });
+        row.append(link);
+        list.append(row);
+      }
+      errorSummary.append(list);
+    };
+    const validateForm = (focus = true) => {
+      validationStarted = true;
+      const errors = [];
       for (const field of schema.fields.filter(field => field.name !== 'contact')) {
         const control = controls.get(field.name);
         const target = field.name === 'campus' ? form.querySelector('[name=campus]') : control;
-        target.setCustomValidity(fieldError(control, field));
+        const error = showError(target, fieldError(control, field));
+        if (error) errors.push(error);
       }
       readContacts();
-      return form.reportValidity();
+      for (const control of contactRows.querySelectorAll('input')) {
+        const error = showError(control, control.validationMessage);
+        if (error) errors.push(error);
+      }
+      renderSummary(errors);
+      if (focus && errors.length) {
+        if (errorSummary.hidden) focusField(errors[0].control);
+        else { errorSummary.focus(); errorSummary.scrollIntoView({block: 'start'}); }
+      }
+      return errors.length === 0;
     };
     button.addEventListener('click', () => {
       if (!validateForm()) return;
@@ -472,105 +550,125 @@
       preview.hidden = false;
       preview.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     });
-    for (const control of controls.values()) control.addEventListener('input', () => control.setCustomValidity(''));
-
-    // Public posting is opt-in. A successful Issue creation is not publication.
     const submitButton = document.querySelector('#submit-button');
     const submitStatus = document.querySelector('#submission-status');
     const captchaHost = document.querySelector('#submission-turnstile');
+    const receipt = document.querySelector('#submission-receipt');
     const config = window.HKUST_SUBMISSION_CONFIG || {};
-    const enabled = config.enabled === true &&
-      /^https:\/\//.test(config.apiEndpoint || '') && Boolean(config.turnstileSiteKey);
+    const enabled = config.enabled === true && /^https:\/\//.test(config.apiEndpoint || '') && Boolean(config.turnstileSiteKey);
+    let phase = 'idle';
     let widgetId = null;
-    let submitting = false;
-    const say = (message, state = 'info') => {
-      i18n.text(submitStatus, message);
-      submitStatus.dataset.state = state;
+    const setPhase = (next, message = '') => {
+      phase = next;
+      form.dataset.phase = phase;
+      const busy = phase === 'verifying' || phase === 'submitting';
+      form.setAttribute('aria-busy', String(busy));
+      fields.inert = busy;
+      button.disabled = busy;
+      form.querySelector('button[type=reset]').disabled = busy;
+      submitButton.disabled = busy || phase === 'unavailable' || phase === 'success';
+      i18n.text(submitButton, phase === 'verifying' ? '正在验证…' : phase === 'submitting' ? '正在提交…' : '确认并投稿');
+      i18n.text(submitStatus, busy ? (phase === 'verifying' ? '正在验证…' : '正在提交…') : message);
+      submitStatus.classList.toggle('visually-hidden', busy);
+      submitStatus.hidden = !busy && !message;
+      submitStatus.dataset.state = phase;
+      submitStatus.setAttribute('role', phase === 'error' || phase === 'unknown' ? 'alert' : 'status');
+      if (!busy && widgetId !== null) {
+        window.turnstile.remove(widgetId);
+        widgetId = null;
+        captchaHost.hidden = true;
+      }
+    };
+    const showReceipt = issueUrl => {
+      setPhase('success');
+      form.reset();
+      form.hidden = true;
+      draftStatus.hidden = true;
+      receipt.querySelector('#submission-record').href = issueUrl;
+      receipt.hidden = false;
+      receipt.scrollIntoView({block: 'start'});
+      receipt.querySelector('h2').focus({preventScroll: true});
+    };
+    const unknownResult = () => {
+      setPhase('unknown', '暂时无法确认是否收到，内容已保留。请先查看投稿记录，再决定是否重试。');
+      const link = ui('a', '查看投稿记录');
+      link.href = 'https://github.com/HKUST-Feiyue/HKUST-Feiyue/issues';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      submitStatus.append(' ', link);
+    };
+    const send = async (data, token) => {
+      if (phase !== 'verifying') return;
+      const payload = {version: 1, ...data, turnstileToken: token};
+      if (new TextEncoder().encode(JSON.stringify(payload)).length > 65536) {
+        setPhase('error', '内容过长，请精简后重试。');
+        return;
+      }
+      setPhase('submitting');
+      let response;
+      try {
+        response = await fetch(config.apiEndpoint, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+      } catch { unknownResult(); return; }
+      let result;
+      try { result = await response.json(); }
+      catch { if (response.ok) unknownResult(); else setPhase('error', '投稿服务暂不可用，内容已保留，请稍后重试。'); return; }
+      if (!response.ok || !result.ok) {
+        setPhase('error', result.validation?.field ? '' : result.message || '投稿未成功，请稍后再试。');
+        if (result.code === 'submission-unknown') { unknownResult(); return; }
+        if (result.validation?.field) {
+          const field = schema.fields.find(field => field.name === result.validation.field);
+          const control = field.name === 'contact' ? contactRows.children[result.validation.row || 0].querySelector('[data-contact=' + (result.validation.part || 'type') + ']') : field.name === 'campus' ? form.querySelector('[name=campus]') : controls.get(field.name);
+          const detail = result.validation;
+          const message = detail.code === 'length' ? t('{field}最多{limit}字，目前{count}字。', {field:field.label, limit:detail.limit, count:detail.count}) : t('请检查{field}', {field:field.label});
+          showError(control, message);
+          focusField(control);
+        }
+        return;
+      }
+      if (!/^https:\/\/github\.com\/HKUST-Feiyue\/HKUST-Feiyue\/issues\/\d+$/.test(result.issueUrl || '')) { unknownResult(); return; }
+      showReceipt(result.issueUrl);
     };
     if (enabled) {
-      captchaHost.hidden = false;
-      say('请先完成人机验证，再确认公开投稿。');
       const captchaScript = document.createElement('script');
       captchaScript.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
       captchaScript.async = true;
-      const renderVerification = () => {
+      const ready = new Promise(resolve => {
+        captchaScript.onload = () => resolve(true);
+        captchaScript.onerror = () => resolve(false);
+      });
+      document.head.append(captchaScript);
+      setPhase('idle');
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (phase === 'verifying' || phase === 'submitting' || phase === 'success' || !validateForm()) return;
+        const data = values();
+        setPhase('verifying');
+        if (!await ready) { setPhase('error', '无法加载人机验证，请刷新重试。'); return; }
+        captchaHost.hidden = false;
         try {
-          if (widgetId !== null) window.turnstile.remove(widgetId);
-          submitButton.disabled = true;
           widgetId = window.turnstile.render(captchaHost, {
             sitekey: config.turnstileSiteKey,
             action: 'hkust_feiyue_submit',
             'response-field': false,
+            execution: 'execute',
+            appearance: 'interaction-only',
+            size: captchaHost.clientWidth < 300 ? 'compact' : 'normal',
             language: i18n.language() === 'zh' ? 'zh-TW' : 'en',
-            callback: () => {
-              if (!submitting) {
-                submitButton.disabled = false;
-                if (!submitStatus.querySelector('a')) say('验证完成，可以投稿。', 'success');
-              }
-            },
-            'expired-callback': () => { submitButton.disabled = true; say('验证已过期，请重新验证。', 'error'); },
-            'error-callback': () => { submitButton.disabled = true; say('人机验证暂不可用，请刷新重试。', 'error'); }
+            callback: token => send(data, token),
+            'expired-callback': () => setPhase('error', '验证已过期，请重新投稿以完成验证。'),
+            'error-callback': () => setPhase('error', '人机验证暂不可用，请重新投稿以重试。'),
+            'timeout-callback': () => setPhase('error', '验证已超时，请重新投稿以重试。')
           });
-        } catch { say('无法加载人机验证，请刷新重试。', 'error'); }
-      };
-      captchaScript.onload = renderVerification;
-      addEventListener('hkust:language', () => {
-        if (widgetId !== null) renderVerification();
-      });
-      captchaScript.onerror = () => say('无法加载人机验证，请稍后重试。', 'error');
-      document.head.append(captchaScript);
-      submitButton.addEventListener('click', async () => {
-        const data = values();
-        if (submitting || !validateForm()) return;
-        const token = widgetId === null ? '' : window.turnstile?.getResponse(widgetId);
-        if (!token) { say('请先完成人机验证。', 'error'); return; }
-        const payload = { version: 1, ...data, turnstileToken: token };
-        if (new TextEncoder().encode(JSON.stringify(payload)).length > 65536) {
-          say('内容过长，请精简后重试。', 'error');
-          return;
-        }
-        submitting = true;
-        submitButton.disabled = true;
-        i18n.text(submitButton, '正在提交…');
-        say('正在提交，请勿重复点击。');
-        try {
-          const response = await fetch(config.apiEndpoint, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          });
-          const result = await response.json();
-          if (!response.ok || !result.ok || !/^https:\/\/github\.com\/HKUST-Feiyue\/HKUST-Feiyue\/issues\/\d+$/.test(result.issueUrl || ''))
-            throw new Error(result.message || '投稿未成功，请稍后再试。');
-          form.reset();
-          submitStatus.dataset.state = 'success';
-          delete submitStatus.dataset.i18n;
-          submitStatus.replaceChildren(ui('span', '已提交到 GitHub，审核通过后才会发布。'), document.createTextNode(' '));
-          const link = ui('a', '查看投稿记录');
-          link.href = result.issueUrl;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          submitStatus.append(link);
-        } catch (error) {
-          say(error.message || '网络异常，投稿未确认保存。请检查 Issue 列表后再试。', 'error');
-        } finally {
-          submitting = false;
-          i18n.text(submitButton, '投稿分享');
-          window.turnstile?.reset(widgetId);
-          submitButton.disabled = true;
-        }
+          window.turnstile.execute(widgetId);
+        } catch { setPhase('error', '无法加载人机验证，请刷新重试。'); }
       });
     } else {
-      say(config.localPreview ? '本地预览可填写、预览和保存草稿；投稿验证仅在正式网站提供。' : '投稿服务暂未开放，可先预览并保存草稿。');
+      form.addEventListener('submit', event => event.preventDefault());
+      setPhase('unavailable', config.localPreview ? '本地预览可填写、预览和保存草稿；投稿验证仅在正式网站提供。' : '投稿服务暂未开放，可先预览并保存草稿。');
     }
-
     addEventListener('hkust:language', () => {
       updateCategory();
-      readContacts();
-      for (const field of schema.fields.filter(field => field.name !== 'contact')) {
-        const control = controls.get(field.name);
-        const target = field.name === 'campus' ? form.querySelector('[name=campus]') : control;
-        if (target.validity.customError) target.setCustomValidity(fieldError(control, field));
-      }
+      if (validationStarted) validateForm(false);
     });
   }).catch(() => {
     i18n.text(fields, '表单加载失败，请刷新重试。');
