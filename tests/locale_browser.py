@@ -1,12 +1,15 @@
-"""Slow-script first-paint checks, navigation and shared bilingual typography."""
+"""Slow-script first-paint checks, navigation and shared typography."""
+from itertools import product
+import json
 import time
 
 def check_locale(playwright, base, articles):
     for engine in (playwright.chromium, playwright.webkit):
         browser = engine.launch()
-        for width in (390,1440):
+        locales = (('zh', 'zh-Hant', '首頁'), ('zh-CN', 'zh-CN', '首页'))
+        for width, (locale, html_lang, home_label) in product((390, 1440), locales):
             context = browser.new_context(viewport={'width':width,'height':900}, reduced_motion='reduce')
-            context.add_init_script("""localStorage.setItem('hkust-feiyue-lang','zh');
+            context.add_init_script(f"localStorage.setItem('hkust-feiyue-lang',{json.dumps(locale)});" + """
                 window.englishFrames=[];
                 function inspectLocale() {
                     const nav=document.querySelector('#category-nav [data-view=home]');
@@ -25,11 +28,13 @@ def check_locale(playwright, base, articles):
                 content_type='application/javascript',body='window.HKUST_SUBMISSION_CONFIG={enabled:false};'))
             page = context.new_page()
             def verify():
-                page.wait_for_function("!document.documentElement.hasAttribute('data-language-pending') && document.querySelector('#category-nav [data-view=home]').textContent.trim()==='首頁'")
+                page.wait_for_function(
+                    "label=>!document.documentElement.hasAttribute('data-language-pending') && document.querySelector('#category-nav [data-view=home]').textContent.trim()===label",
+                    arg=home_label)
                 page.wait_for_timeout(50)
                 assert page.evaluate('window.englishFrames') == []
                 assert page.locator('body').evaluate("el=>getComputedStyle(el).visibility==='visible'")
-                assert page.locator('html').get_attribute('lang') == 'zh-Hant'
+                assert page.locator('html').get_attribute('lang') == html_lang
             for route in ('/','/submit.html','/community.html','/'+articles[0]['url']):
                 page.goto(base+route,wait_until='domcontentloaded')
                 verify()
@@ -56,11 +61,10 @@ def check_locale(playwright, base, articles):
             page.go_forward(wait_until='domcontentloaded')
             verify()
             context.close()
-            print(f'First-paint locale passed: {engine.name}, {width}px')
+            print(f'First-paint locale passed: {locale}, {engine.name}, {width}px')
         browser.close()
 
 if __name__ == '__main__':
-    import json
     from functools import partial
     from http.server import ThreadingHTTPServer
     from threading import Thread

@@ -674,10 +674,16 @@ def check_languages(playwright, base, articles):
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        for lang, html_lang in (("en", "en"), ("zh", "zh-Hant")):
+        for lang, html_lang, next_html_lang, next_name in (
+            ("en", "en", "zh-Hant", "繁體中文"),
+            ("zh", "zh-Hant", "zh-CN", "简体中文"),
+            ("zh-CN", "zh-CN", "en", "English"),
+        ):
             page.goto(base + PREFIX + "/submit.html?lang=" + lang, wait_until="networkidle")
             page.wait_for_selector('#author')
             assert page.locator('html').get_attribute('lang') == html_lang
+            toggle = page.locator('.language-toggle')
+            assert next_name in toggle.get_attribute('aria-label')
             assert [page.locator('#' + name).input_value() for name in ('campus','degree','category')] == ['', '', '']
             assert page.locator('#dynamic-fields > .field > label').first.get_attribute('for') == 'author'
             for name, value in {"author":"Alex / 傅", "year":"2024", "field":"Computing / 计算机", "destination":"Test / 测试", "body":"## Journey\n\n**Experience**"}.items():
@@ -692,7 +698,8 @@ def check_languages(playwright, base, articles):
             page.locator('#preview-button').click()
             assert page.locator('#preview').is_visible()
             original = page.locator('#preview .article-body').inner_html()
-            page.locator('.language-toggle').click()
+            toggle.press('Space')
+            assert page.locator('html').get_attribute('lang') == next_html_lang
             assert page.locator('#preview .article-body').inner_html() == original
             assert page.locator('#field').input_value() == 'Computing / 计算机'
             page.reload(wait_until='networkidle')
@@ -704,7 +711,7 @@ def check_languages(playwright, base, articles):
         assert errors == [], errors
         context.close()
         browser.close()
-        print(f"Bilingual submission flow passed: {engine.name}, {width}px")
+        print(f"Submission language flows passed: {engine.name}, {width}px")
 
 if __name__ == "__main__":
     from browser_fixture import browser_site

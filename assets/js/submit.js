@@ -653,7 +653,7 @@
             execution: 'execute',
             appearance: 'interaction-only',
             size: captchaHost.clientWidth < 300 ? 'compact' : 'normal',
-            language: i18n.language() === 'zh' ? 'zh-TW' : 'en',
+            language: HKUST_LOCALES[i18n.language()].turnstile,
             callback: token => send(data, token),
             'expired-callback': () => setPhase('error', '验证已过期，请重新投稿以完成验证。'),
             'error-callback': () => setPhase('error', '人机验证暂不可用，请重新投稿以重试。'),

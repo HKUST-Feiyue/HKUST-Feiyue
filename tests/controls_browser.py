@@ -15,8 +15,8 @@ def check_controls(playwright, base):
             page.evaluate('(theme)=>document.documentElement.dataset.theme=theme', theme)
             assert page.locator('.brand-logo, .mobile-brand-logo').evaluate_all(
                 "items=>items.every(el=>getComputedStyle(el).filter==='none')")
-            assert page.locator('.language-toggle [lang]').count() == 2
-            assert page.locator('.language-toggle [lang="zh-CN"]').count() == 0
+            toggle = page.locator('.language-toggle')
+            assert toggle.locator('[lang]').all_text_contents() == ['EN', '繁', '简']
             assert page.locator('.contact-fields > button').evaluate('el=>el.getBoundingClientRect().width<el.parentElement.getBoundingClientRect().width-20')
             assert page.locator('.contact-row > button:visible').count()==0
             page.locator('.contact-fields > button').click()
@@ -82,7 +82,9 @@ def check_controls(playwright, base):
             assert 'العربية 🙂' in before and '简体' in before
             assert '2024 Spring' in page.locator('#preview-text .article-author').inner_text()
             assert '2024 Spring' not in page.locator('#preview-text .article-byline').inner_text()
-            page.locator('.language-toggle').click()
+            toggle.click()
+            assert page.locator('html').get_attribute('lang') == 'zh-CN'
+            toggle.click()
             assert page.locator('html').get_attribute('lang') == 'en'
             assert page.locator('#degree-label').inner_text() == 'MPhil'
             assert page.locator('#term-label').inner_text() == 'Spring'
@@ -95,11 +97,12 @@ def check_controls(playwright, base):
             assert page.locator('#author').evaluate('el=>el.validity.customError && document.activeElement===el')
             message = page.locator('#author').evaluate('el=>el.validationMessage')
             assert '60' in message and '61' in message and 'Name' in message
-            page.locator('.language-toggle').click()
+            toggle.click()
+            toggle.click()
             message = page.locator('#author').evaluate('el=>el.validationMessage')
             assert '60' in message and '61' in message and '姓名' in message
             page.locator('#author').fill('简体 / 繁體 / 日本語 / العربية / 🙂')
-            page.locator('.language-toggle').click()
+            toggle.click()
             page.reload(wait_until='networkidle')
             page.wait_for_selector('#degree-trigger')
             assert page.locator('#degree-label').inner_text() == 'MPhil'
@@ -108,10 +111,12 @@ def check_controls(playwright, base):
             page.locator('button[type=reset]').click()
             page.wait_for_function("document.querySelector('#degree-label').textContent==='Select degree'")
             assert page.locator('body').evaluate('el=>el.scrollWidth<=innerWidth')
-            # Existing saved simplified-UI preferences no longer activate a third interface.
             page.evaluate("localStorage.setItem('hkust-feiyue-lang','zh-CN')")
             page.goto(base+'/?view=all', wait_until='networkidle')
-            assert page.locator('html').get_attribute('lang') == 'en'
+            assert page.locator('html').get_attribute('lang') == 'zh-CN'
+            assert toggle.get_attribute('aria-label') == '当前语言为简体中文，切换到English'
+            assert page.locator('#category-nav [data-category=all]').text_content() == '全部经历'
+            assert 'view=all&lang=zh-CN' in page.url
             for name in ('campus','year','degree'):
                 page.locator('#'+name+'-trigger').click()
                 assert page.locator('#'+name+'-options').evaluate("el=>el.matches(':popover-open')")

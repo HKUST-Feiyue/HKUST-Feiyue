@@ -54,7 +54,7 @@ def check_submission(playwright, base):
                     response, status = {'ok':True,'issueUrl':'https://github.com/HKUST-Feiyue/HKUST-Feiyue/issues/57'}, 201
                 route.fulfill(status=status,content_type='application/json',headers={'Access-Control-Allow-Origin':base},body=json.dumps(response))
             page.route(API, accept)
-            page.goto(base+'/submit.html?lang=zh',wait_until='networkidle')
+            page.goto(base+'/submit.html?lang=zh-CN',wait_until='networkidle')
             page.wait_for_function("typeof window.qaRenders==='number'")
             assert page.evaluate('window.qaRenders') == 0
             assert page.locator('#submit-button').is_enabled()
@@ -63,7 +63,7 @@ def check_submission(playwright, base):
             assert page.locator('#submission-errors a').first.evaluate(r"""el=>{
                 const rgb=value=>value.match(/[\d.]+/g).slice(0,3).map(Number);
                 const luminance=values=>values.map(x=>{x/=255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4;}).reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0);
-                const a=luminance(rgb(getComputedStyle(el).color)),b=luminance(rgb(getComputedStyle(document.body).backgroundColor));
+                const a=luminance(rgb(getComputedStyle(el).color)),b=luminance(rgb(getComputedStyle(el.closest('.page')).backgroundColor));
                 return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5;
             }""")
 
@@ -89,6 +89,7 @@ def check_submission(playwright, base):
             page.wait_for_function("document.querySelector('form').dataset.phase==='verifying'")
             assert page.locator('#dynamic-fields').evaluate('el=>el.inert')
             assert page.evaluate("({execution:qaOptions.execution,appearance:qaOptions.appearance,response:qaOptions['response-field'],size:qaOptions.size})") == {'execution':'execute','appearance':'interaction-only','response':False,'size':'compact' if width==320 else 'normal'}
+            assert page.evaluate("qaOptions.language") == 'zh-CN'
             assert submissions == []
             page.locator('.language-toggle').click()
             page.evaluate("document.querySelector('form').dispatchEvent(new Event('submit',{cancelable:true,bubbles:true}))")
@@ -134,6 +135,7 @@ def check_submission(playwright, base):
             assert page.locator('#receipt-title').evaluate('el=>document.activeElement===el')
             assert page.locator('#submission-record').get_attribute('href').endswith('/issues/57')
             assert page.evaluate("sessionStorage.getItem('hkust-draft-v2')") is None
+            page.locator('.language-toggle').click()
             page.locator('.language-toggle').click()
             assert page.locator('#receipt-title').inner_text() == '投稿已收到'
             assert page.locator('body').evaluate('el=>el.scrollWidth<=innerWidth')
