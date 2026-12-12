@@ -98,7 +98,7 @@ def shared_chrome(source, page, prefix="./", category=None):
     footer = re.search(r'<footer class="site-footer".*?</footer>', home, re.S)[0]
     footer_links = f'<a href="{prefix}?view=all">全部经历</a>' + ''.join(
         f'<a href="{prefix}?category={quote(item["id"])}">{html.escape(item["label"])}</a>' for item in SCHEMA["categories"])
-    footer_links += f'<a href="{prefix}submit.html">投稿分享</a><a href="{prefix}community.html">共建与联系</a>'
+    footer_links += f'<a href="{prefix}submit.html">投稿分享</a><a href="{prefix}community.html">共建与联系</a><a href="https://hai-hkust.github.io/" data-hai-link target="_blank" rel="noopener noreferrer">港科大前沿人工智能社区</a>'
     footer = re.sub(r'(<nav class="footer-links"[^>]*>).*?(</nav>)', lambda m: m[1] + footer_links + m[2], footer, flags=re.S)
     footer = footer.replace('class="footer-copyright" href="./community.html"', f'class="footer-copyright" href="{prefix}community.html"')
     for pattern, fragment in ((r'<aside class="sidebar".*?</aside>', sidebar),

@@ -1,5 +1,6 @@
 {
   "en": {
+    "当前语言为{current}，切换到{next}": "Current language: {current}. Switch to {next}",
     "首页": "Home",
     "全部经历": "All experiences",
     "投稿分享": "Contribute",
@@ -215,9 +216,13 @@
     "请修改标出的投稿内容。": "Correct the highlighted submission details.",
     "投稿格式已更新，请保留草稿并刷新页面。": "The submission format has changed. Keep your draft and reload the page.",
     "昵称、正文和选填联系方式将作为公开 GitHub Issue 保存，审核通过后展示在手册中。": "Your nickname, story and optional contact details will be saved in a public GitHub Issue and published in the handbook after review.",
-    "{count} / {limit} 字": "{count} / {limit} characters"
+    "{count} / {limit} 字": "{count} / {limit} characters",
+    "港科大前沿人工智能社区": "HKUST Frontier AI Community",
+    "访问 HAI-HKUST 社区主页": "Visit HAI-HKUST Community",
+    "飞跃手册由港科大前沿人工智能社区（HAI-HKUST）及校友共同建设与维护，并提供网站开发及相关计算资源支持。": "The handbook is co-built and maintained by the HKUST Frontier AI Community (HAI-HKUST) and alumni, who support website development and computing resources."
   },
   "zh": {
+    "当前语言为{current}，切换到{next}": "目前語言為{current}，切換到{next}",
     "首页": "首頁",
     "全部经历": "全部經歷",
     "投稿分享": "投稿分享",
@@ -433,6 +438,9 @@
     "请修改标出的投稿内容。": "請修改標出的投稿內容。",
     "投稿格式已更新，请保留草稿并刷新页面。": "投稿格式已更新，請保留草稿並重新整理頁面。",
     "昵称、正文和选填联系方式将作为公开 GitHub Issue 保存，审核通过后展示在手册中。": "暱稱、正文和選填聯絡資料將作為公開 GitHub Issue 儲存，審核通過後展示在手冊中。",
-    "{count} / {limit} 字": "{count} / {limit} 字"
+    "{count} / {limit} 字": "{count} / {limit} 字",
+    "港科大前沿人工智能社区": "港科大前沿人工智能社區",
+    "访问 HAI-HKUST 社区主页": "訪問 HAI-HKUST 社區主頁",
+    "飞跃手册由港科大前沿人工智能社区（HAI-HKUST）及校友共同建设与维护，并提供网站开发及相关计算资源支持。": "飛躍手冊由港科大前沿人工智能社區（HAI-HKUST）及校友共同建設與維護，並提供網站開發及相關計算資源支援。"
   }
 }
