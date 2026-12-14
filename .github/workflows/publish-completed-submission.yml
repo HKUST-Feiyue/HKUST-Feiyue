@@ -50,7 +50,7 @@ jobs:
         id: route
         env:
           HKUST_APP_PRIVATE_KEY: ${{ secrets.PUBLISH_APP_PRIVATE_KEY }}
-        run: python scripts/review_submission.py
+        run: python scripts/import_completed_submission.py --route
       - name: Route to team
         if: ${{ github.event.action == 'opened' }}
         env:

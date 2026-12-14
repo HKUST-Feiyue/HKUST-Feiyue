@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Generate static article pages and a search index from Markdown content."""
+import hashlib
 import html
 import json
 import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import quote
 
@@ -18,6 +22,60 @@ INDEX = ROOT / "data" / "articles.json"
 SCHEMA = json.loads((ROOT / "data" / "schema.json").read_text(encoding="utf-8"))
 CATEGORIES = {item["id"]: item["label"] for item in SCHEMA["categories"]}
 YEAR_SUFFIX = next(field.get("suffix", "") for field in SCHEMA["fields"] if field["name"] == "year")
+SOURCE_FILES = ("index.html", "submit.html", "community.html")
+SOURCE_DIRS = ("content", "data")
+
+
+def version_assets(source: str, root: Path) -> str:
+    def replace(match):
+        digest = hashlib.sha256((root / match[3]).read_bytes()).hexdigest()[:12]
+        return f'{match[1]}="{match[2]}?v={digest}"'
+
+    return re.sub(r'(href|src)="((?:\.\./|\./|/)?(assets/(?:css|js)/[^"?#]+))(?:\?[^"\s]*)?"',
+                  replace, source)
+
+
+def build(root, destination, options):
+    candidate = destination.parent / "source"
+    candidate.mkdir()
+    for name in ("assets", "content", "data", "scripts"):
+        shutil.copytree(root / name, candidate / name,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    for name in SOURCE_FILES:
+        shutil.copy2(root / name, candidate / name)
+    result = subprocess.run([sys.executable, "-m", "scripts.build"],
+                            cwd=candidate, capture_output=True, encoding="utf-8", errors="replace")
+    if result.returncode:
+        sys.stderr.write(result.stdout + result.stderr)
+        raise subprocess.CalledProcessError(result.returncode, "build.py")
+    destination.mkdir()
+    for name in SOURCE_FILES:
+        shutil.copy2(candidate / name, destination / name)
+    for name in ("assets", "articles"):
+        shutil.move(str(candidate / name), str(destination / name))
+    public_data = destination / "data"
+    public_data.mkdir()
+    for name in ("schema.json", "articles.json", "demo-submission.md", "i18n.json"):
+        shutil.copy2(candidate / "data" / name, public_data / name)
+    shutil.copy2(root / "PUBLISHED_README.md", destination / "README.md")
+    from scripts.site_i18n import generate as localize
+    localize(destination)
+    from scripts.site_metadata import generate, verify_metadata
+    generate(destination)
+    verify_metadata(destination)
+    if not any((destination / "articles").glob("*.html")):
+        return ([result.stdout.strip()], [])
+    # Generate a static, self-hosted Pagefind index from actual published articles.
+    search = subprocess.run(
+        [sys.executable, "-m", "pagefind", "--site", str(destination), "--force-language", "zh"],
+        cwd=root, capture_output=True, encoding="utf-8", errors="replace",
+    )
+    if search.returncode:
+        sys.stderr.write(search.stdout + search.stderr)
+        raise subprocess.CalledProcessError(search.returncode, "pagefind")
+    if not (destination / "pagefind" / "pagefind.js").is_file():
+        raise ValueError("Pagefind did not generate a usable index")
+    return ([result.stdout.strip()], [])
 
 
 def parse(path):

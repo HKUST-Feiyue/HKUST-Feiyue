@@ -1,5 +1,7 @@
 """Verify local references in the complete static artifact before publication."""
 from html.parser import HTMLParser
+from pathlib import Path
+import sys
 from urllib.parse import unquote, urljoin, urlsplit
 
 
@@ -42,3 +44,9 @@ def verify(root):
             if url.fragment and target in pages and unquote(url.fragment) not in pages[target].ids:
                 raise ValueError(f"{route}: missing anchor: {link}")
     return len(pages)
+
+
+if __name__ == "__main__":
+    target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "_site"
+    count = verify(target)
+    print(f"Verified {count} HTML pages in {target}")

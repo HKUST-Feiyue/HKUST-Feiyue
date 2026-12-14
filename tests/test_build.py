@@ -38,7 +38,7 @@ class SubmissionBuildTests(unittest.TestCase):
             self.assertEqual(list((root / 'articles').glob('*.html')), [])
             self.assertEqual(json.loads((root / 'data/articles.json').read_text(encoding='utf-8')), [])
             self.assertNotIn('class="article-item"', (root / 'index.html').read_text(encoding='utf-8'))
-            from scripts.site_build import build as build_site
+            from scripts.build import build as build_site
             build_site(root, root / 'empty-site', {})
             self.assertEqual(json.loads((root / 'empty-site/data/articles.json').read_text(encoding='utf-8')), [])
 
@@ -103,7 +103,7 @@ class SubmissionBuildTests(unittest.TestCase):
     def test_pagefind_indexing_and_sidebar_chrome(self):
         homepage = (ROOT / "index.html").read_text(encoding="utf-8")
         submission = (ROOT / "submit.html").read_text(encoding="utf-8")
-        renderer = (ROOT / "scripts/site_build.py").read_text(encoding="utf-8")
+        renderer = (ROOT / "scripts/build.py").read_text(encoding="utf-8")
         article = build.render({"category": "career", "author": "同学", "year": "2026", "term": "fall", "campus": "hk", "degree": "BSc", "field": "Computing", "published_at": "2026-11-25T00:00:00Z", "destination": "企业"}, "## 搜索正文", "articles/sample.html")
         for html_source in (homepage, submission):
             self.assertIn("<body data-pagefind-ignore>", html_source)

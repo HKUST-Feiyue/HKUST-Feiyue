@@ -65,7 +65,7 @@ class PreviewTests(unittest.TestCase):
                 (staged / "index.html").write_text('<a href="missing.html">Broken</a>')
                 return ([], [])
             with patch.object(preview, "ROOT", root), patch.object(preview, "SITE", root / "_site"), \
-                    patch.object(preview.site_build, "build", side_effect=render):
+                    patch.object(preview.builder, "build", side_effect=render):
                 with self.assertRaisesRegex(ValueError, "missing local resource"):
                     preview.build()
             self.assertEqual((root / "_site/index.html").read_text(), "last good build")
@@ -75,7 +75,7 @@ class PreviewTests(unittest.TestCase):
             root = Path(directory)
             self.preview_root(root)
             with patch.object(preview, "ROOT", root), patch.object(preview, "SITE", root / "_site"), \
-                    patch.object(preview.site_build, "build", side_effect=ValueError("invalid content")):
+                    patch.object(preview.builder, "build", side_effect=ValueError("invalid content")):
                 with self.assertRaises(ValueError):
                     preview.build()
             self.assertEqual((root / "_site/index.html").read_text(), "last good build")
@@ -102,7 +102,7 @@ class PreviewTests(unittest.TestCase):
                     errors.append(error)
 
             with patch.object(preview, "ROOT", root), patch.object(preview, "SITE", root / "_site"), \
-                    patch.object(preview.site_build, "build", side_effect=assemble):
+                    patch.object(preview.builder, "build", side_effect=assemble):
                 worker = Thread(target=build)
                 try:
                     with preview.SERVING_LOCK:
@@ -196,8 +196,8 @@ class PreviewTests(unittest.TestCase):
 
     def test_source_changes_include_additions_deletions_but_not_outputs(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(preview, "ROOT", Path(directory)), \
-                patch.object(preview.site_build, "SOURCE_FILES", ("robots.txt",)), \
-                patch.object(preview.site_build, "SOURCE_DIRS", ("content",)):
+                patch.object(preview.builder, "SOURCE_FILES", ("robots.txt",)), \
+                patch.object(preview.builder, "SOURCE_DIRS", ("content",)):
             root = Path(directory)
             for folder in ("content", "assets", "scripts", "_site", "output", ".venv", ".git"):
                 (root / folder).mkdir(parents=True, exist_ok=True)
@@ -298,14 +298,14 @@ class PreviewTests(unittest.TestCase):
                     raise OSError("publication failed")
                 return rename(path, destination)
             with patch.object(preview, "ROOT", root), patch.object(preview, "SITE", root / "_site"), \
-                    patch.object(preview.site_build, "build", side_effect=render), \
+                    patch.object(preview.builder, "build", side_effect=render), \
                     patch.object(Path, "rename", fail_staged):
                 with self.assertRaises(OSError):
                     preview.build()
             self.assertEqual((root / "_site/index.html").read_text(), "last good build")
 
     def test_build_refuses_source_and_ancestor_destinations(self):
-        with patch.object(preview.site_build, "build") as render:
+        with patch.object(preview.builder, "build") as render:
             for path in (preview.ROOT, preview.ROOT.parent, preview.ROOT / "assets"):
                 with self.subTest(path=path), self.assertRaises(ValueError):
                     preview.build(destination=path)

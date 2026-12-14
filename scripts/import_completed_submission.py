@@ -89,6 +89,13 @@ def main():
     if not event_path:
         raise RuntimeError("GITHUB_EVENT_PATH is required")
     event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+    if "--route" in sys.argv[1:]:
+        record = decode_issue(event["issue"])
+        team = TEAMS[record["category"]]
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            output.write(f"team={team}\n")
+        print(f"Signed review category: {record['category']}; team: {team}")
+        return
     target, created = import_event(event)
     print(("Imported " if created else "Already imported ") + str(target.relative_to(ROOT)))
 
