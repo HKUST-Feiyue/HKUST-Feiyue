@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from scripts import build
 from scripts.markdown_render import render_markdown
 from scripts.site_i18n import Localize, generate as generate_i18n
@@ -30,7 +32,7 @@ class BuildAndVerifyTests(unittest.TestCase):
                         year="2026", term="fall", degree="BSc", field="Original field",
                         category="career", published_at="2026-11-25T00:00:00Z")
             article = root / "content/fixture.md"
-            article.write_text("---\n" + build.yaml.safe_dump(meta) + "---\n## Body\n\nFixture body", encoding="utf-8")
+            article.write_text("---\n" + yaml.safe_dump(meta) + "---\n## Body\n\nFixture body", encoding="utf-8")
             with patch.multiple(build, ROOT=root, CONTENT=root / "content",
                                 OUTPUT=root / "articles", INDEX=root / "data/articles.json"):
                 build.main()
@@ -74,9 +76,9 @@ class BuildAndVerifyTests(unittest.TestCase):
                     published_at="2026-11-25T00:00:00Z", destination="Example")
         self.assertEqual(build.display_title(meta), "Example")
         page = build.render(meta, "## First\n\nBody\n\n## Second\n\nBody", "articles/example.html")
-        self.assertIn(">Example</h1>", page)
-        self.assertIn(">Test author · 2026 Fall</p>", page)
-        self.assertIn('<details class="article-toc">', page)
+        self.assertRegex(page, r"<h1\b[^>]*>Example</h1>")
+        self.assertRegex(page, r"<p\b[^>]*>Test author · 2026 Fall</p>")
+        self.assertRegex(page, r"<details\b[^>]*article-toc")
         self.assertIn("data-pagefind-body", page)
 
     def test_schema_required_fields_limits_and_patterns_enforced(self):
@@ -92,7 +94,7 @@ class BuildAndVerifyTests(unittest.TestCase):
                         body = ""
                     else:
                         values.pop(field["name"], None)
-                    source.write_text("---\n" + build.yaml.safe_dump(values) + "---\n" + body, encoding="utf-8")
+                    source.write_text("---\n" + yaml.safe_dump(values) + "---\n" + body, encoding="utf-8")
                     with self.subTest(missing=field["name"]), self.assertRaises(ValueError):
                         build.parse(source)
                 if field.get("maxLength"):
@@ -102,12 +104,12 @@ class BuildAndVerifyTests(unittest.TestCase):
                         body = excessive
                     else:
                         values[field["name"]] = excessive
-                    source.write_text("---\n" + build.yaml.safe_dump(values) + "---\n" + body, encoding="utf-8")
+                    source.write_text("---\n" + yaml.safe_dump(values) + "---\n" + body, encoding="utf-8")
                     with self.subTest(limit=field["name"]), self.assertRaises(ValueError):
                         build.parse(source)
             for category, year in (("unknown", "2026"), ("career", "abcd"), ("career", True)):
                 values = {"category": category, "year": year, "author": "Test", "destination": "Example"}
-                source.write_text("---\n" + build.yaml.safe_dump(values) + "---\nBody", encoding="utf-8")
+                source.write_text("---\n" + yaml.safe_dump(values) + "---\nBody", encoding="utf-8")
                 with self.subTest(category=category, year=year), self.assertRaises(ValueError):
                     build.parse(source)
 
@@ -172,10 +174,10 @@ class I18nTests(unittest.TestCase):
             '<script>const title = "首页";</script></body></html>'
         )
         result = Localize(source, {"首页": "Home", "返回{category}": "Back to {category}", "就业": "Careers"}).result()
-        self.assertIn('<html lang="en">', result)
-        self.assertIn('<title data-i18n="首页">Home</title>', result)
-        self.assertIn('aria-label="Home" data-i18n-aria-label="首页"', result)
-        self.assertIn("<h1 data-i18n-ignore>首页</h1>", result)
+        self.assertRegex(result, r'<html\b[^>]*\blang="en"')
+        self.assertRegex(result, r'<title\b[^>]*>Home</title>')
+        self.assertRegex(result, r'<a\b(?=[^>]*\baria-label="Home")(?=[^>]*\bdata-i18n-aria-label="首页")[^>]*>')
+        self.assertRegex(result, r'<h1\b[^>]*\bdata-i18n-ignore[^>]*>首页</h1>')
         self.assertIn("<p>首页 / My story</p>", result)
         self.assertIn(">Back to Careers</span>", result)
         self.assertIn('const title = "首页";', result)

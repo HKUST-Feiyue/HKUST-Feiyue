@@ -154,10 +154,10 @@ class SubmissionPublicationTests(unittest.TestCase):
                 self.assertEqual(meta["contact"], value["contact"])
                 page = render(meta, body, "articles/issue-57.html")
                 self.assertIn("2024 Fall", page)
-                self.assertIn('class="article-contact" data-pagefind-ignore', page)
+                self.assertRegex(page, r'<aside\b(?=[^>]*article-contact)(?=[^>]*data-pagefind-ignore)[^>]*>')
                 self.assertIn('data-copy="contact-unique@example.com"', page)
-                self.assertIn(">Example Lab</h1>", page)
-                self.assertIn(">Alex &lt;script&gt; · 2024 Fall</p>", page)
+                self.assertRegex(page, r'<h1\b[^>]*>Example Lab</h1>')
+                self.assertRegex(page, r'<p\b[^>]*>Alex &lt;script&gt; · 2024 Fall</p>')
                 self.assertNotIn("contact-unique", excerpt(body))
                 self.assertFalse(importer.import_event(event, Path(directory), generated["pem"])[1])
 

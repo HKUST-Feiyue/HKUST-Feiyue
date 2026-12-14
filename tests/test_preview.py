@@ -36,6 +36,17 @@ class PreviewTests(unittest.TestCase):
         self.assertTrue(rebuild.call_args.kwargs["options"].build_only)
         server.assert_not_called()
 
+    def test_help_and_check_dependencies_do_not_require_third_party_packages(self):
+        script = str(Path(preview.__file__).resolve())
+        help_run = subprocess.run([preview.sys.executable, "-S", "-B", script, "--help"],
+                                  capture_output=True, encoding="utf-8", errors="replace")
+        self.assertEqual(help_run.returncode, 0, help_run.stderr)
+        self.assertIn("--build-only", help_run.stdout)
+        check_run = subprocess.run([preview.sys.executable, "-S", "-B", script, "--check-dependencies"],
+                                   capture_output=True, encoding="utf-8", errors="replace")
+        self.assertIn(check_run.returncode, (0, 1))
+        self.assertEqual(check_run.stderr, "")
+
     def test_startup_failure_serves_last_good_site_and_watches(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

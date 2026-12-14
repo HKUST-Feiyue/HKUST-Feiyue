@@ -11,7 +11,7 @@
 
 ## 本地开发与测试
 
-需要 Python 3.10+（Windows 可用 `py -3`）及 Node.js 22+（用于 Worker 测试）。
+需要 Python 3.10+（Windows 可用 `py -3`）；运行 Worker 与浏览器测试另需 Node.js 22+，并先安装开发依赖与浏览器内核（`python -m pip install -r requirements-dev.txt`、`python -m playwright install chromium webkit`）。
 
 ```sh
 # 启动本地预览（默认 http://127.0.0.1:8765/，首次运行自动准备 .venv/）

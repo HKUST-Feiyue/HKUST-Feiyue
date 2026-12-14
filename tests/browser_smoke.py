@@ -8,8 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from threading import Thread
-import time
+from threading import Event, Thread
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from playwright.sync_api import sync_playwright
@@ -31,10 +30,24 @@ from preview import PreviewHandler
 
 
 class Handler(SimpleHTTPRequestHandler):
+    hold_i18n = False
+    i18n_requested = Event()
+    i18n_release = Event()
+
     def translate_path(self, path):
         if path.startswith(PREFIX + "/"):
             path = path[len(PREFIX):]
         return super().translate_path(path)
+
+    def do_GET(self):
+        if self.hold_i18n and urlsplit(self.path).path.endswith("/assets/js/i18n.js"):
+            self.i18n_requested.set()
+            self.i18n_release.wait(5)
+        super().do_GET()
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
 
     def log_request(self, *args):
         pass
@@ -90,12 +103,27 @@ def check_reading_and_search(browser, base, articles):
         for href in page.locator('link[rel="icon"], link[rel="manifest"]').evaluate_all("els => els.map(el => el.href)"):
             assert context.request.get(href).ok, href
 
-    # Archive filtering, URL sync, reset, and back-link state restoration.
+    # Archive filtering, URL sync, article -> reload -> Back restoration, and reset.
+    page.set_viewport_size({"width": 1440, "height": 520})
     page.goto(base + PREFIX + "/?view=all", wait_until="networkidle")
     assert page.locator(".article-item:visible").count() == len(articles)
     page.locator("#campus-trigger").click()
     page.locator("#campus-options [data-value=hk]").click()
     assert page.locator("#campus-filter").input_value() == "hk"
+    article_link = page.locator(".article-item:visible h3 a").last
+    article_link.scroll_into_view_if_needed()
+    archive_url, archive_top = page.url, page.evaluate("scrollY")
+    assert archive_top > 100
+    article_link.click()
+    page.wait_for_load_state("networkidle")
+    page.reload(wait_until="networkidle")
+    page.locator(".article-back").click()
+    page.wait_for_load_state("networkidle")
+    assert page.url == archive_url
+    page.wait_for_function("(top)=>Math.abs(scrollY-top)<2", arg=archive_top)
+    assert page.locator("#campus-filter").input_value() == "hk"
+
+    page.set_viewport_size({"width": 1440, "height": 900})
     page.locator("#degree-trigger").click()
     page.locator("#degree-options [data-value=BSc]").click()
     assert page.locator(".article-item:visible").count() == 1
@@ -114,7 +142,7 @@ def check_reading_and_search(browser, base, articles):
         page.locator("#search").fill(query)
         page.locator("#search-results li a").first.wait_for(state="visible")
     page.locator("#search").fill("contactexcluded7x9")
-    page.wait_for_function("document.querySelector('#search-results').textContent.includes('沒有找到匹配內容')")
+    page.wait_for_function("document.querySelectorAll('#search-results li a').length === 0 && document.querySelector('#search-results').textContent.trim().length > 0")
     page.locator("#search").fill("bodytokenqa")
     page.locator("#search-results li a").first.wait_for(state="visible")
     page.locator("#search-results li a").first.click()
@@ -147,18 +175,27 @@ def check_trilingual_and_first_paint(browser, base, articles):
                 window.englishFrames.push(location.href);
               requestAnimationFrame(inspect);
             })();""")
-        context.route("**/assets/js/i18n.js*", lambda route: (time.sleep(0.2), route.continue_()))
         context.route("**/data/i18n.json", lambda route: route.abort())
         stub_closed_submission(context)
         page = context.new_page()
-        for route in ("/", "/submit.html", "/" + articles[0]["url"]):
-            page.goto(base + route, wait_until="domcontentloaded")
-            page.wait_for_function(
-                "label=>!document.documentElement.hasAttribute('data-language-pending') && document.querySelector('#category-nav [data-view=home]').textContent.trim()===label",
-                arg=home_label,
-            )
-            assert page.evaluate("window.englishFrames") == []
-            assert page.locator("html").get_attribute("lang") == html_lang
+        try:
+            for route in ("/", "/submit.html", "/" + articles[0]["url"]):
+                Handler.i18n_requested.clear()
+                Handler.i18n_release.clear()
+                Handler.hold_i18n = True
+                page.goto(base + route, wait_until="commit")
+                assert Handler.i18n_requested.wait(5), f"i18n.js not requested for {route}"
+                assert page.evaluate("window.englishFrames") == []
+                Handler.i18n_release.set()
+                page.wait_for_function(
+                    "label=>!document.documentElement.hasAttribute('data-language-pending') && document.querySelector('#category-nav [data-view=home]').textContent.trim()===label",
+                    arg=home_label,
+                )
+                assert page.evaluate("window.englishFrames") == []
+                assert page.locator("html").get_attribute("lang") == html_lang
+        finally:
+            Handler.hold_i18n = False
+            Handler.i18n_release.set()
         context.close()
 
 

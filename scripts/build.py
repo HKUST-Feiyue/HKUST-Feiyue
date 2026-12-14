@@ -10,8 +10,6 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
-import yaml
-from scripts.markdown_render import render_markdown
 from scripts.submission_schema import validate_fields
 from datetime import datetime
 
@@ -79,6 +77,7 @@ def build(root, destination, options):
 
 
 def parse(path):
+    import yaml
     source = path.read_text(encoding="utf-8")
     match = re.match(r"\A---\s*\n(.*?)\n---\s*\n(.*)\Z", source, re.S)
     if not match:
@@ -105,6 +104,7 @@ def parse(path):
 
 def excerpt(body):
     from html.parser import HTMLParser
+    from scripts.markdown_render import render_markdown
     class Text(HTMLParser):
         def __init__(self):
             super().__init__()
@@ -172,6 +172,7 @@ def shared_chrome(source, page, prefix="./", category=None):
 
 
 def render(meta, body, url):
+    from scripts.markdown_render import render_markdown
     clean = render_markdown(body)
     byline = " · ".join([ui(next(x["label"] for x in next(field for field in SCHEMA["fields"] if field["name"] == "campus")["options"] if x["value"] == meta["campus"])), original(meta["degree"])])
     headings = re.findall(r'<h([23]) id="([^"]+)">(.+?)</h[23]>', clean)
