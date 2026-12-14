@@ -144,30 +144,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   transform: translateY(-50%) scaleY(1);
 }
 
-.sidebar-ecosystem {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
-  padding: 12px 13px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 600;
-  transition: color .18s ease, background .18s ease;
-}
-
-.sidebar-ecosystem:hover {
-  color: var(--accent);
-  background: var(--soft);
-}
-
 .sidebar-bottom {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: 0;
+  margin-top: auto;
   padding: 12px 0 9px;
   gap: 8px;
   border-top: 1px solid var(--line);
@@ -1314,16 +1295,6 @@ html:has(.search-dialog[open]) :is(main, .site-footer, .campus-banner) { visibil
 .community-section { padding: 28px 0; border-top: 1px solid var(--line); }
 .community-section h2 { margin: 0 0 10px; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
 .community-section > p { color: var(--muted); font-size: 14px; margin: 0 0 18px; }
-.community-people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; margin-bottom: 18px; }
-.community-person { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-width: 0; padding: 22px 0; border-bottom: 1px solid var(--line); }
-.community-person-info { min-width: 0; }
-.community-person-name { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin: 0; font-size: 16px; font-weight: 650; }
-.community-role { font-size: 12px; font-weight: 500; color: var(--muted); }
-.community-person-info p { color: var(--muted); font-size: 13px; margin: 4px 0; }
-.community-person-links { display: flex; gap: 12px; flex: none; }
-.community-person-links a { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; color: var(--muted); }
-.community-person-links a:hover, .community-person-links a:focus-visible { color: var(--accent); }
-.community-person-links svg { width: 18px; height: 18px; }
 .community-links { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 5px; }
 .community-links a, .community-contact a { color: var(--accent); font-size: 14px; }
 .community-links a:hover, .community-contact a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -1712,19 +1683,22 @@ proportions; no composition, mask, crop or duplicate seal. */
   font-weight: 600;
 }
 
+.language-toggle:hover {
+  color: var(--muted);
+}
+
 .language-toggle [lang] {
-  color: var(--text);
+  color: var(--muted);
 }
 
 html:lang(en) .language-toggle [lang=en],
 html:lang(zh-Hant) .language-toggle [lang=zh-Hant],
 html:lang(zh-CN) .language-toggle [lang=zh-CN] {
-  text-decoration: underline;
-  text-underline-offset: .22em;
+  color: var(--accent);
 }
 
 .language-toggle + #theme-toggle {
-  width: 108px;
+  width: 107px;
 }
 
 .campus-banner {
@@ -2169,8 +2143,6 @@ html:lang(zh-CN) .language-toggle [lang=zh-CN] {
 }
 
 @media(max-width:580px) {
-  .community-person { align-items: flex-start; flex-wrap: wrap; gap: 12px; }
-  .community-person-links { gap: 8px; }
 
   .contact-row {
     grid-template-columns: minmax(0,1fr) minmax(0,2fr);
@@ -2181,7 +2153,6 @@ html:lang(zh-CN) .language-toggle [lang=zh-CN] {
   }
 
   .community-content { margin-bottom: 42px; }
-  .community-people { grid-template-columns: 1fr; }
 
   .form-wrap {
   padding: 0;
