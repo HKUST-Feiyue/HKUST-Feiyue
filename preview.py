@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Build, verify and serve the complete website locally (Python 3.10+)."""
 import argparse
+import errno
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
-from pathlib import Path
+import json
+from pathlib import Path, PurePosixPath
 from importlib.metadata import PackageNotFoundError, version
 import itertools
 import os
+import shlex
 import venv
 import subprocess
 import sys
@@ -21,11 +24,13 @@ from scripts import site_build
 
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT / "_site"
+SITE_NAME = "HKUST-Feiyue"
+DEFAULT_PORT = 8765
 SERVING_LOCK = RLock()
 REQUIREMENTS = tuple(line.strip() for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
                      if line.strip() and not line.lstrip().startswith("#")) if (ROOT / "requirements.txt").is_file() else ()
 CHECK_FLAG = "--check-dependencies"
-GREEN, RED, DIM, CYAN = "32", "31", "2", "36"
+GREEN, RED, YELLOW, DIM, CYAN = "32", "31", "33", "2", "36"
 ANSI_READY = None
 
 
@@ -266,9 +271,218 @@ def ensure_dependencies():
         raise SystemExit(subprocess.call([str(interpreter), str(Path(__file__).resolve()), *sys.argv[1:]], cwd=ROOT))
 
 
+def is_address_in_use(error):
+    return error.errno == errno.EADDRINUSE or getattr(error, "winerror", None) == 10048
+
+
+def split_command_line(command_line):
+    if not command_line:
+        return []
+    try:
+        tokens = shlex.split(command_line, posix=False)
+    except ValueError:
+        tokens = command_line.split()
+    return [token[1:-1] if len(token) >= 2 and token[0] == token[-1] and token[0] in ("'", '"') else token for token in tokens]
+
+
+def valid_site_dir(name):
+    return bool(name) and name not in (".", "..", "/") and not name.endswith(":")
+
+
+def extract_preview_site(command_line, executable_path=""):
+    tokens = split_command_line(command_line)
+    preview_tokens = [token for token in tokens if PurePosixPath(token.replace("\\", "/")).name.lower() == "preview.py"]
+    if not preview_tokens:
+        return None
+    current_script = Path(__file__).resolve()
+    for token in preview_tokens:
+        normalized = PurePosixPath(token.replace("\\", "/"))
+        parent = normalized.parent.name
+        if valid_site_dir(parent):
+            try:
+                if Path(token).resolve() == current_script:
+                    return SITE_NAME
+            except OSError:
+                pass
+            if SITE_NAME in normalized.parent.parts:
+                return SITE_NAME
+            return parent
+    for candidate in (executable_path, *tokens[:1]):
+        if not candidate:
+            continue
+        parts = PurePosixPath(candidate.replace("\\", "/")).parts
+        for index, part in enumerate(parts):
+            if part.lower() in (".venv", "venv") and index > 0:
+                parent = parts[index - 1]
+                if valid_site_dir(parent):
+                    venv_root = Path(candidate)
+                    while venv_root.parent != venv_root:
+                        if venv_root.name.lower() in (".venv", "venv"):
+                            try:
+                                if venv_root.parent.resolve() == ROOT.resolve():
+                                    return SITE_NAME
+                            except OSError:
+                                pass
+                            break
+                        venv_root = venv_root.parent
+                    if SITE_NAME in parts[:index]:
+                        return SITE_NAME
+                    return parent
+    return None
+
+
+def parse_windows_listening_pid(output, port):
+    port_text = str(port)
+    fallback_pid = None
+    for line in output.splitlines():
+        parts = line.split()
+        if len(parts) < 5 or parts[0].upper() != "TCP":
+            continue
+        host, sep, local_port = parts[1].rpartition(":")
+        if sep != ":" or local_port != port_text or host not in ("127.0.0.1", "0.0.0.0"):
+            continue
+        if parts[3].upper() not in ("LISTENING", "LISTEN", "侦听", "偵聽"):
+            continue
+        if not parts[4].isdigit():
+            continue
+        pid = int(parts[4])
+        if pid <= 0:
+            continue
+        if host == "127.0.0.1":
+            return pid
+        if fallback_pid is None:
+            fallback_pid = pid
+    return fallback_pid
+
+
+def query_windows_process(pid):
+    script = (
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+        f"$p = Get-CimInstance Win32_Process -Filter 'ProcessId = {int(pid)}' -ErrorAction SilentlyContinue; "
+        "if ($p) { $p | Select-Object Name, CommandLine, ExecutablePath | ConvertTo-Json -Compress }"
+    )
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=3,
+        check=False,
+    )
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    data = json.loads(result.stdout)
+    if isinstance(data, list):
+        data = data[0] if data else None
+    if not isinstance(data, dict):
+        return None
+    name = (data.get("Name") or "").strip()
+    if not name:
+        return None
+    command_line = (data.get("CommandLine") or "").strip()
+    executable_path = (data.get("ExecutablePath") or "").strip()
+    return {
+        "pid": int(pid),
+        "name": name,
+        "command_line": command_line,
+        "site": extract_preview_site(command_line, executable_path),
+    }
+
+
+def query_posix_occupant(port):
+    probe = subprocess.run(
+        ["lsof", "-nP", f"-iTCP:{int(port)}", "-sTCP:LISTEN", "-t"],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=2,
+        check=False,
+    )
+    if probe.returncode != 0:
+        return None
+    pid = next((int(line.strip()) for line in probe.stdout.splitlines() if line.strip().isdigit() and int(line.strip()) > 0), None)
+    if pid is None:
+        return None
+    name_probe = subprocess.run(
+        ["ps", "-p", str(pid), "-o", "comm="],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=2,
+        check=False,
+    )
+    raw_name = name_probe.stdout.strip() if name_probe.returncode == 0 else ""
+    name = PurePosixPath(raw_name).name if raw_name else ""
+    if not name:
+        return None
+    args_probe = subprocess.run(
+        ["ps", "-ww", "-p", str(pid), "-o", "args="],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=2,
+        check=False,
+    )
+    command_line = args_probe.stdout.strip() if args_probe.returncode == 0 else ""
+    return {
+        "pid": pid,
+        "name": name,
+        "command_line": command_line,
+        "site": extract_preview_site(command_line),
+    }
+
+
+def inspect_port_occupant(port):
+    """Best-effort lookup of the process listening on a conflicted local port."""
+    try:
+        if sys.platform == "win32":
+            probe = subprocess.run(
+                ["netstat", "-ano", "-p", "tcp"],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=2,
+                check=False,
+            )
+            if probe.returncode != 0:
+                return None
+            pid = parse_windows_listening_pid(probe.stdout, port)
+            if pid is None:
+                return None
+            return query_windows_process(pid)
+        return query_posix_occupant(port)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def format_port_in_use(port, occupant):
+    if occupant and occupant.get("name") and occupant.get("pid"):
+        name = occupant["name"]
+        pid = occupant["pid"]
+        site = occupant.get("site")
+        if site:
+            return f"端口 {port} 已被占用：{site} 本地预览（{name}，PID {pid}）"
+        return f"端口 {port} 已被占用：{name}（PID {pid}）"
+    return f"端口 {port} 已被占用（无法识别占用进程）"
+
+
+def bind_preview_server(requested_port, handler):
+    """Bind the requested port, auto-falling back only when the default port is busy."""
+    if requested_port is None:
+        try:
+            return PreviewServer(("127.0.0.1", DEFAULT_PORT), handler), None
+        except OSError as error:
+            if not is_address_in_use(error):
+                raise
+            notice = format_port_in_use(DEFAULT_PORT, inspect_port_occupant(DEFAULT_PORT))
+            return PreviewServer(("127.0.0.1", 0), handler), notice
+    return PreviewServer(("127.0.0.1", requested_port), handler), None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--build-only", action="store_true", help="Build and verify without starting a server")
     parser.add_argument("--output", type=Path, default=SITE, help="Build destination (build-only)")
     if hasattr(site_build, "configure_parser"):
@@ -279,6 +493,8 @@ def main():
         parser.exit(0 if dependencies_valid() else 1)
     if sys.version_info < (3, 10):
         parser.exit(1, "Python 3.10+ is required. On Windows, try: py -3 preview.py\n")
+    if args.port is not None and not (0 <= args.port <= 65535):
+        parser.error("--port must be between 0 and 65535")
     try:
         ensure_dependencies()
     except (OSError, subprocess.CalledProcessError) as error:
@@ -291,14 +507,24 @@ def main():
         parser.error("--output requires --build-only")
     handler = partial(PreviewHandler, directory=str(SITE))
     try:
-        server = PreviewServer(("127.0.0.1", args.port), handler)
+        server, fallback_notice = bind_preview_server(args.port, handler)
     except OSError as error:
-        parser.exit(1, f"Cannot use port {args.port}: {error}. Stop the existing preview or use --port.\n")
+        target_port = DEFAULT_PORT if args.port is None else args.port
+        if args.port is not None and args.port > 0 and is_address_in_use(error):
+            notice = format_port_in_use(args.port, inspect_port_occupant(args.port))
+            parser.exit(1, f"{notice}\n请停止占用进程，或改用其他 --port。\n")
+        parser.exit(1, f"Cannot use port {target_port}: {error}. Stop the existing preview or use --port.\n")
     with server:
         previous = source_state()
         if not rebuild(initial=True, options=args, destination=args.output) and not (SITE / "index.html").is_file():
             return 1
-        print(paint(f"{mark('→', '->')} http://127.0.0.1:{args.port}/", CYAN), flush=True)
+        actual_port = server.server_address[1]
+        url = f"http://127.0.0.1:{actual_port}/"
+        if fallback_notice:
+            print(paint(fallback_notice, YELLOW), flush=True)
+            print(paint(f"{SITE_NAME} 已切换到 {url}", CYAN), flush=True)
+        else:
+            print(paint(f"{mark('→', '->')} {SITE_NAME} {url}", CYAN), flush=True)
         print(paint("  保存文件后自动生成，浏览器需手动刷新。 / Saving rebuilds the site; refresh the browser manually.", DIM), flush=True)
         print(paint("  按 Ctrl+C 停止。 / Press Ctrl+C to stop.", DIM), flush=True)
         worker = Thread(target=server.serve_forever, daemon=True)
