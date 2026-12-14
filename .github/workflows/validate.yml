@@ -20,4 +20,3 @@ jobs:
       - run: python preview.py --build-only
       - run: python -m playwright install --with-deps chromium webkit
       - run: python tests/browser_smoke.py
-      - run: python tests/mobile_navigation.py

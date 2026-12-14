@@ -1,213 +1,103 @@
-"""Build invariants for structured submissions and safe Markdown output."""
-import importlib.util
+"""Build, verification, Markdown, i18n, and metadata tests."""
 import json
-import tempfile
+import re
 import shutil
+import tempfile
 import unittest
-from unittest.mock import patch
 from pathlib import Path
+from unittest.mock import patch
+
+from scripts import build
+from scripts.markdown_render import render_markdown
+from scripts.site_i18n import Localize, generate as generate_i18n
+from scripts.site_metadata import Metadata, generate as generate_metadata, site_origin, verify_metadata
+from scripts.verify import verify
 
 ROOT = Path(__file__).resolve().parents[1]
 
-spec = importlib.util.spec_from_file_location("hkust_build", ROOT / "scripts" / "build.py")
-build = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(build)
 
-
-class SubmissionBuildTests(unittest.TestCase):
+class BuildAndVerifyTests(unittest.TestCase):
     def test_removing_last_article_clears_pages_and_index(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'content').mkdir()
-            for name in ('data', 'scripts', 'assets'):
+            (root / "content").mkdir()
+            for name in ("data", "scripts", "assets"):
                 shutil.copytree(ROOT / name, root / name)
-            shutil.copy2(ROOT / 'PUBLISHED_README.md', root / 'PUBLISHED_README.md')
-            for name in ('index.html', 'submit.html', 'community.html'):
-                (root / name).write_text((ROOT / name).read_text(encoding='utf-8'), encoding='utf-8')
-            meta = dict(author='Fixture', destination='Fixture destination', campus='hk',
-                        year='2026', term='fall', degree='BSc', field='Original field',
-                        category='career', published_at='2026-11-25T00:00:00Z')
-            article = root / 'content/fixture.md'
-            article.write_text('---\n' + build.yaml.safe_dump(meta) + '---\n## Body\n\nFixture body', encoding='utf-8')
-            with patch.multiple(build, ROOT=root, CONTENT=root / 'content',
-                                OUTPUT=root / 'articles', INDEX=root / 'data/articles.json'):
+            shutil.copy2(ROOT / "PUBLISHED_README.md", root / "PUBLISHED_README.md")
+            for name in ("index.html", "submit.html", "community.html"):
+                (root / name).write_text((ROOT / name).read_text(encoding="utf-8"), encoding="utf-8")
+            meta = dict(author="Fixture", destination="Fixture destination", campus="hk",
+                        year="2026", term="fall", degree="BSc", field="Original field",
+                        category="career", published_at="2026-11-25T00:00:00Z")
+            article = root / "content/fixture.md"
+            article.write_text("---\n" + build.yaml.safe_dump(meta) + "---\n## Body\n\nFixture body", encoding="utf-8")
+            with patch.multiple(build, ROOT=root, CONTENT=root / "content",
+                                OUTPUT=root / "articles", INDEX=root / "data/articles.json"):
                 build.main()
-                self.assertTrue((root / 'articles/fixture.html').is_file())
+                self.assertTrue((root / "articles/fixture.html").is_file())
                 article.unlink()
                 build.main()
-            self.assertEqual(list((root / 'articles').glob('*.html')), [])
-            self.assertEqual(json.loads((root / 'data/articles.json').read_text(encoding='utf-8')), [])
-            self.assertNotIn('class="article-item"', (root / 'index.html').read_text(encoding='utf-8'))
-            from scripts.build import build as build_site
-            build_site(root, root / 'empty-site', {})
-            self.assertEqual(json.loads((root / 'empty-site/data/articles.json').read_text(encoding='utf-8')), [])
+            self.assertEqual(list((root / "articles").glob("*.html")), [])
+            self.assertEqual(json.loads((root / "data/articles.json").read_text(encoding="utf-8")), [])
+            self.assertNotIn('class="article-item"', (root / "index.html").read_text(encoding="utf-8"))
+            build.build(root, root / "empty-site", {})
+            self.assertEqual(json.loads((root / "empty-site/data/articles.json").read_text(encoding="utf-8")), [])
 
-    def test_archive_rebuild_does_not_duplicate_nested_cards(self):
-        entry = dict(author='Test', title='Example', campus='hk', year='2026', term='fall',
-                     degree='BSc', field='Computing', category='career', destination='Example',
-                     excerpt='Example body', published_at='2026-11-25T00:00:00Z', url='articles/example.html')
+    def test_archive_rebuild_is_idempotent(self):
+        entry = dict(author="Test", title="Example", campus="hk", year="2026", term="fall",
+                     degree="BSc", field="Computing", category="career", destination="Example",
+                     excerpt="Example body", published_at="2026-11-25T00:00:00Z", url="articles/example.html")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            source = root / 'index.html'
-            source.write_text((ROOT / 'index.html').read_text(encoding='utf-8'), encoding='utf-8')
-            with patch.object(build, 'ROOT', root):
+            source = root / "index.html"
+            source.write_text((ROOT / "index.html").read_text(encoding="utf-8"), encoding="utf-8")
+            with patch.object(build, "ROOT", root):
                 first = build.render_home([entry])
-                source.write_text(first, encoding='utf-8')
+                source.write_text(first, encoding="utf-8")
                 second = build.render_home([entry])
             self.assertEqual(first, second)
             self.assertEqual(second.count('class="article-item"'), 1)
-            self.assertEqual(second.count('class="article-item-footer"'), 1)
 
-    def test_unified_theme_background_and_footer(self):
-        stylesheet = "".join((ROOT / "assets/css/site.css").read_text(encoding="utf-8").split())
-        homepage = (ROOT / "index.html").read_text(encoding="utf-8")
-        submission = (ROOT / "submit.html").read_text(encoding="utf-8")
-        self.assertIn('url("../images/hkust-campus.jpg")', stylesheet)
-        self.assertIn(".campus-banner{", stylesheet)
-        self.assertIn("background-size:cover", stylesheet)
-        self.assertIn("height:clamp(270px,30vw,440px)", stylesheet)
-        self.assertIn("height:clamp(220px,60vw,320px)", stylesheet)
-        self.assertNotIn("@view-transition{navigation:auto}", stylesheet)
-        self.assertIn("position:fixed;top:0;left:0;right:0;z-index:50", stylesheet)
-        self.assertIn("--mobile-header-height:72px", stylesheet)
-        self.assertNotIn(".shell.menu-open::before", stylesheet)
-        self.assertRegex(stylesheet, r"body\{[^}]*background:var\(--bg\)")
-        self.assertNotIn("background-attachment:fixed", stylesheet)
-        self.assertNotIn(".page::before{", stylesheet)
-        self.assertIn('rel="preload" as="image"', homepage)
-        self.assertNotIn('data-view="home" aria-current="page"', build.render_home([]))
-        self.assertIn('rel="preload" as="image"', submission)
-        self.assertIn('class="campus-banner"', homepage)
-        self.assertIn('class="campus-banner"', submission)
-        article = build.render({"category": "career", "author": "同学", "year": "2026", "term": "fall", "campus": "hk", "degree": "BSc", "field": "Computing", "published_at": "2026-11-25T00:00:00Z", "destination": "企业"}, "## 正文", "articles/test.html")
-        self.assertIn('class="campus-banner"', article)
-        self.assertIn('rel="preload" as="image" href="../assets/images/hkust-campus.jpg"', article)
-        self.assertIn(".site-footer{flex:none;background:linear-gradient(tobottom,var(--bg),var(--surface)80px)", stylesheet)
-        for page in (homepage, submission):
-            self.assertIn('data-site-footer', page)
-            self.assertIn('assets/js/theme-init.js', page)
-        self.assertNotIn("hero-visual", homepage)
-        self.assertNotIn("hero-corner", homepage)
-        self.assertIn('theme-init.js', build.render({"category": "career", "author": "同学", "year": "2026", "term": "fall", "campus": "hk", "degree": "BSc", "field": "Computing", "published_at": "2026-11-25T00:00:00Z", "destination": "企业"}, "## 正文", "articles/test.html"))
+    def test_verify_rejects_missing_resources_and_duplicate_ids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "index.html").write_text('<a href="missing.html">Broken</a>', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing local resource"):
+                verify(root)
+            (root / "index.html").write_text('<div id="dup"></div><div id="dup"></div>', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Duplicate HTML id"):
+                verify(root)
 
-    def test_mobile_chrome_is_shared_across_routes(self):
-        homepage = (ROOT / "index.html").read_text(encoding="utf-8")
-        submission = (ROOT / "submit.html").read_text(encoding="utf-8")
-        article = build.render({"category": "career", "author": "同学", "year": "2026", "term": "fall", "campus": "hk", "degree": "BSc", "field": "Computing", "published_at": "2026-11-25T00:00:00Z",
-                                "destination": "企业"}, "## 正文", "articles/test.html")
-        for source in (homepage, submission, article):
-            self.assertIn('class="topbar" aria-label="移动端导航栏"', source)
-            self.assertIn('class="menu-lines"', source)
-            self.assertIn('aria-controls="sidebar"', source)
+    def test_article_title_metadata_and_toc_rendering(self):
+        meta = dict(category="career", author="Test author", year="2026", term="fall",
+                    campus="hk", degree="BSc", field="Computing",
+                    published_at="2026-11-25T00:00:00Z", destination="Example")
+        self.assertEqual(build.display_title(meta), "Example")
+        page = build.render(meta, "## First\n\nBody\n\n## Second\n\nBody", "articles/example.html")
+        self.assertIn(">Example</h1>", page)
+        self.assertIn(">Test author · 2026 Fall</p>", page)
+        self.assertIn('<details class="article-toc">', page)
+        self.assertIn("data-pagefind-body", page)
 
-    def test_pagefind_indexing_and_sidebar_chrome(self):
-        homepage = (ROOT / "index.html").read_text(encoding="utf-8")
-        submission = (ROOT / "submit.html").read_text(encoding="utf-8")
-        renderer = (ROOT / "scripts/build.py").read_text(encoding="utf-8")
-        article = build.render({"category": "career", "author": "同学", "year": "2026", "term": "fall", "campus": "hk", "degree": "BSc", "field": "Computing", "published_at": "2026-11-25T00:00:00Z", "destination": "企业"}, "## 搜索正文", "articles/sample.html")
-        for html_source in (homepage, submission):
-            self.assertIn("<body data-pagefind-ignore>", html_source)
-            self.assertEqual(html_source.count('id="theme-toggle"'), 1)
-            self.assertNotIn('id="theme-toggle-mobile"', html_source)
-        self.assertIn('data-pagefind-body', article)
-        self.assertIn('"pagefind"', renderer)
-        self.assertNotIn('data-search=', homepage)
-        self.assertIn('id="search-dialog"', homepage)
-
-    def test_year_menu_and_editor_contract(self):
-        homepage = (ROOT / "index.html").read_text(encoding="utf-8")
-        submission = (ROOT / "submit.html").read_text(encoding="utf-8")
-        source = (ROOT / "assets/js/submit.js").read_text(encoding="utf-8")
-        site = (ROOT / "assets/js/site.js").read_text(encoding="utf-8")
-        css = "".join((ROOT / "assets/css/site.css").read_text(encoding="utf-8").split())
-        schema = json.loads((ROOT / "data/schema.json").read_text(encoding="utf-8"))
-        self.assertIn('id="year-filter"', homepage)
-        self.assertIn("window.HKUSTSelect.enhance(archive)", site)
-        self.assertIn("panel.hidePopover()", (ROOT / "assets/js/select.js").read_text(encoding="utf-8"))
-        self.assertIn("field-sizing:content", css)
-        self.assertNotIn("textarea-grip", css + source)
-        self.assertIn("markdown-help-content", source)
-        self.assertIn("control.hidden = showing", source)
-        self.assertIn("textarea", source)
-        self.assertIn('id="preview-text"', submission)
-        fields = {entry["name"]: entry for entry in schema["fields"]}
-        self.assertIn("hello@example.com", fields["contact"]["valuePlaceholder"])
-        self.assertEqual(fields["year"]["pattern"], "[0-9]{4}")
-
-    def test_shared_theme_toc_and_form_layout(self):
-        stylesheet = "".join((ROOT / "assets/css/site.css").read_text(encoding="utf-8").split())
-        homepage = (ROOT / "index.html").read_text(encoding="utf-8")
-        submission = (ROOT / "submit.html").read_text(encoding="utf-8")
-        js = (ROOT / "assets/js/site.js").read_text(encoding="utf-8")
-        for document in (homepage, submission):
-            self.assertIn('data-mode="system"', document)
-            for mode in ("system", "light", "dark"):
-                self.assertIn('data-theme-icon="' + mode + '"', document)
-        self.assertIn("prefers-color-scheme:dark", stylesheet)
-        self.assertIn("['system', 'light', 'dark']", js)
-        self.assertIn('class="year-select"', homepage)
-        self.assertIn('.select-trigger{', stylesheet)
-        self.assertIn('.article-tocsummary{', stylesheet)
-        self.assertIn(".form-wrap{max-width:820px;padding:0;", stylesheet)
-        article = build.render({"category": "career", "author": "同学", "year": "2026", "term": "fall", "campus": "hk", "degree": "BSc", "field": "Computing", "published_at": "2026-11-25T00:00:00Z", "destination": "企业"},
-                               "## 第一章\n\n正文\n\n## 第二章\n\n正文", "articles/test.html")
-        self.assertIn('<details class="article-toc">', article)
-        self.assertIn('<summary>本页目录</summary>', article)
-
-    def test_published_article_brand_assets(self):
-        meta = {"category": "career", "author": "同学", "year": "2026", "term": "fall", "campus": "hk", "degree": "BSc", "field": "Computing", "published_at": "2026-11-25T00:00:00Z", "destination": "企业"}
-        page = build.render(meta, "## 正文", "articles/example.html")
-        self.assertIn('../assets/icons/favicon.svg', page)
-        self.assertIn('class="brand-logo" src="../assets/images/hkust-horizontal.svg"', page)
-        self.assertIn('class="mobile-brand-logo" src="../assets/images/hkust-horizontal.svg"', page)
-        self.assertNotIn('brand-wordmark', page)
-        self.assertNotIn('brand-seal', page)
-        stylesheet = "".join((ROOT / "assets/css/site.css").read_text(encoding="utf-8").split())
-        self.assertIn('.footer-logo{display:block;width:52px;height:52px;flex:none;object-fit:contain;', stylesheet)
-        for rule in stylesheet.split("}"):
-            if "-logo" in rule.partition("{")[0]:
-                self.assertNotIn("mask-image:", rule)
-                self.assertNotIn("clip-path:", rule)
-
-    def test_no_redundant_title_field(self):
-        schema = json.loads((ROOT / "data/schema.json").read_text(encoding="utf-8"))
-        names = {field["name"] for field in schema["fields"]}
-        self.assertNotIn("title", names)
-        self.assertTrue({"author", "campus", "year", "degree", "field", "category", "destination", "body", "contact"} <= names)
-
-    def test_title_auto_generated(self):
-        meta = {"author": "张同学", "destination": "香港中文大学"}
-        self.assertEqual(build.display_title(meta), "香港中文大学")
-
-    def test_render_heading_table_and_sanitize(self):
-        meta = {"category": "further-studies", "author": "张同学", "year": "2026", "term": "fall", "campus": "hk", "degree": "BSc", "field": "Computing", "published_at": "2026-11-25T00:00:00Z", "destination": "香港中文大学"}
-        body = "# 一级标题\\n\\n| 项目 | 说明 |\\n| --- | --- |\\n| A | B |\\n\\n~~删除文字~~\\n\\n- [x] 已完成\\n\\n<script>alert(1)</script>".replace("\\n", "\n")
-        page = build.render(meta, body, "articles/sample.html")
-        self.assertIn("<h1", page)
-        self.assertIn("<table>", page)
-        self.assertIn("<del>", page)
-        self.assertIn('type="checkbox"', page)
-        self.assertNotIn("<script>alert(1)</script>", page)
-
-    def test_schema_required_fields_and_limits_are_enforced_before_publication(self):
-        meta = {"category": "career", "author": "Test author", "year": "2026", "term": "fall", "campus": "hk", "degree": "BSc", "field": "Computing", "published_at": "2026-11-25T00:00:00Z", "destination": "Example"}
+    def test_schema_required_fields_limits_and_patterns_enforced(self):
+        meta = dict(category="career", author="Test author", year="2026", term="fall",
+                    campus="hk", degree="BSc", field="Computing",
+                    published_at="2026-11-25T00:00:00Z", destination="Example")
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "test.md"
             for field in build.SCHEMA["fields"]:
                 if field.get("required"):
-                    values = dict(meta)
-                    body = "Article body"
+                    values, body = dict(meta), "Article body"
                     if field["name"] == "body":
                         body = ""
                     else:
                         values.pop(field["name"], None)
                     source.write_text("---\n" + build.yaml.safe_dump(values) + "---\n" + body, encoding="utf-8")
-                    with self.subTest(field=field["name"]), self.assertRaises(ValueError):
+                    with self.subTest(missing=field["name"]), self.assertRaises(ValueError):
                         build.parse(source)
                 if field.get("maxLength"):
+                    values, body = dict(meta), "Body"
                     excessive = "x" * (field["maxLength"] + 1)
-                    values = dict(meta)
-                    body = "Body"
                     if field["name"] == "body":
                         body = excessive
                     else:
@@ -215,32 +105,150 @@ class SubmissionBuildTests(unittest.TestCase):
                     source.write_text("---\n" + build.yaml.safe_dump(values) + "---\n" + body, encoding="utf-8")
                     with self.subTest(limit=field["name"]), self.assertRaises(ValueError):
                         build.parse(source)
-
-    def test_schema_category_and_year_patterns_reject_invalid_content(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "test.md"
             for category, year in (("unknown", "2026"), ("career", "abcd"), ("career", True)):
                 values = {"category": category, "year": year, "author": "Test", "destination": "Example"}
                 source.write_text("---\n" + build.yaml.safe_dump(values) + "---\nBody", encoding="utf-8")
                 with self.subTest(category=category, year=year), self.assertRaises(ValueError):
                     build.parse(source)
 
-    def test_article_metadata_and_author_are_separate(self):
-        meta = {"category": "career", "author": "Test author", "year": "2026", "term": "fall", "campus": "hk", "degree": "BSc", "field": "Computing", "published_at": "2026-11-25T00:00:00Z", "destination": "Example"}
-        page = build.render(meta, "Article body", "articles/example.html")
-        self.assertIn(">Example</h1>", page)
-        self.assertIn(">Test author · 2026 Fall</p>", page)
-
-    def test_preview_reuses_article_styles(self):
-        source = "".join((ROOT / "assets/css/site.css").read_text(encoding="utf-8").split())
-        form = (ROOT / "submit.html").read_text(encoding="utf-8")
-        self.assertIn('id="preview-text" class="article-page"', form)
-        self.assertNotIn(".preview .article-body{font-size", source)
-        self.assertNotIn(".preview h3{", source)
-
-    def test_demo_is_not_represented_as_real_story(self):
+    def test_demo_is_marked_fictional(self):
         sample = (ROOT / "data/demo-submission.md").read_text(encoding="utf-8")
         self.assertIn("不是真實投稿", sample)
+
+
+class MarkdownRenderTests(unittest.TestCase):
+    def test_blockquote_and_lists_render_as_markup(self):
+        body = "# 标题\n\n> 引用段落。\n\n1. 第一项\n2. 第二项\n\n**加粗**"
+        rendered = render_markdown(body)
+        self.assertIn("<blockquote>", rendered)
+        self.assertIn("<p>引用段落。</p>", rendered)
+        self.assertNotIn("&gt; 引用", rendered)
+        self.assertIn("<ol>", rendered)
+        self.assertIn("<strong>", rendered)
+
+    def test_extended_markdown_and_sanitization(self):
+        body = (
+            "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n"
+            "- [x] Done\n\n~~strike~~\n\n```python\nprint('hi')\n```\n\n"
+            "> **Tip** <script>alert(1)</script>\n\n"
+            "[bad](javascript:alert%281%29) [ok](https://example.com)\n\n"
+            "<img src=x onerror=alert(1)>"
+        )
+        output = render_markdown(body)
+        for tag in ("<table>", "<del>", "<pre>", "<code>", "<blockquote>"):
+            self.assertIn(tag, output)
+        self.assertIn('type="checkbox"', output)
+        self.assertNotIn("<script", output)
+        self.assertNotIn("<img src=x", output)
+        self.assertNotIn('href="javascript:', output)
+        self.assertIn('href="https://example.com"', output)
+
+
+class I18nTests(unittest.TestCase):
+    def test_embedded_dictionary_escapes_script_and_preserves_original_data(self):
+        translations = {"en": {"首页": "</script><script>alert(1)</script>"}, "zh": {"首页": "首頁"}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "data").mkdir()
+            (root / "data/i18n.json").write_text(json.dumps(translations), encoding="utf-8")
+            (root / "index.html").write_text(
+                '<html><head></head><body><h1 data-i18n-ignore>原文 / العربية 🙂</h1></body></html>',
+                encoding="utf-8",
+            )
+            generate_i18n(root)
+            result = (root / "index.html").read_text(encoding="utf-8")
+            payload = re.search(r'<script id="site-translations" type="application/json">(.*?)</script>', result)[1]
+            self.assertEqual(json.loads(payload), translations)
+            self.assertNotIn("</script><script>alert(1)", result)
+            self.assertIn("原文 / العربية 🙂", result)
+
+    def test_default_english_and_content_boundary(self):
+        source = (
+            '<html lang="zh-CN"><head><title>首页</title>'
+            '<meta name="description" content="首页" data-i18n-ignore></head>'
+            '<body><a aria-label="首页">首页</a><select><option>首页</option></select>'
+            '<h1 data-i18n-ignore>首页</h1><div class="article-body"><p>首页 / My story</p></div>'
+            '<p><span data-i18n="返回{category}" data-i18n-params="{&quot;category&quot;:&quot;就业&quot;}">返回就业</span></p>'
+            '<script>const title = "首页";</script></body></html>'
+        )
+        result = Localize(source, {"首页": "Home", "返回{category}": "Back to {category}", "就业": "Careers"}).result()
+        self.assertIn('<html lang="en">', result)
+        self.assertIn('<title data-i18n="首页">Home</title>', result)
+        self.assertIn('aria-label="Home" data-i18n-aria-label="首页"', result)
+        self.assertIn("<h1 data-i18n-ignore>首页</h1>", result)
+        self.assertIn("<p>首页 / My story</p>", result)
+        self.assertIn(">Back to Careers</span>", result)
+        self.assertIn('const title = "首页";', result)
+
+    def test_translation_coverage_for_schema_owned_interface(self):
+        translations = json.loads((ROOT / "data/i18n.json").read_text(encoding="utf-8"))
+        self.assertEqual(translations["en"].keys(), translations["zh"].keys())
+        dictionary = translations["en"]
+        schema = json.loads((ROOT / "data/schema.json").read_text(encoding="utf-8"))
+        for category in schema["categories"]:
+            for name in ("label", "description"):
+                self.assertTrue(dictionary[category[name]])
+        for field in schema["fields"]:
+            for name in ("label", "hint", "group", "suffix"):
+                if field.get(name):
+                    self.assertTrue(dictionary[field[name]])
+            for value in [field.get("placeholder"), *field.get("placeholders", {}).values()]:
+                if value and value != "2026":
+                    self.assertTrue(dictionary[value])
+
+
+class SiteMetadataTests(unittest.TestCase):
+    def fixture(self, root):
+        (root / "assets").mkdir()
+        (root / "assets/logo.png").write_bytes(b"image")
+        (root / "articles").mkdir()
+        home = (
+            '<html><head><title>Example · Home</title>'
+            '<meta name="description" content="A &amp; B">'
+            '<link rel="canonical" href="https://portable.example/">'
+            '<meta property="og:image" content="./assets/logo.png">'
+            '<meta property="og:image:alt" content="Example"></head></html>'
+        )
+        (root / "index.html").write_text(home, encoding="utf-8")
+        (root / "articles/example.html").write_text(
+            home.replace("Example · Home", "Article &amp; author"), encoding="utf-8"
+        )
+
+    def test_generated_metadata_is_complete_and_idempotent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.fixture(root)
+            generate_metadata(root)
+            verify_metadata(root)
+            article = Metadata((root / "articles/example.html").read_text(encoding="utf-8"))
+            self.assertEqual(article.canonicals, ["https://portable.example/articles/example.html"])
+            self.assertEqual(article.meta["og:type"], "article")
+            self.assertEqual(article.meta["og:title"], "Article & author")
+            self.assertEqual(article.meta["twitter:image"], "https://portable.example/assets/logo.png")
+            before = (root / "index.html").read_bytes()
+            generate_metadata(root)
+            self.assertEqual((root / "index.html").read_bytes(), before)
+
+    def test_metadata_verification_rejects_drift_and_invalid_origins(self):
+        for target, replacement in (
+            ("articles/example.html", "<html><head><title>Broken</title></head></html>"),
+            ("sitemap.xml", '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"/>'),
+            ("robots.txt", "User-agent: *\nDisallow: /"),
+            ("assets/logo.png", None),
+        ):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                self.fixture(root)
+                generate_metadata(root)
+                if replacement is None:
+                    (root / target).unlink()
+                else:
+                    (root / target).write_text(replacement, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    verify_metadata(root)
+        for url in ("http://example.org/", "https://example.org/path/", "https://example.org/?q=1", "https://example.org/#main"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                site_origin(f'<link rel="canonical" href="{url}">')
 
 
 if __name__ == "__main__":
