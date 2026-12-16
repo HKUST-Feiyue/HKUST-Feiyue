@@ -142,7 +142,7 @@ def check_reading_and_search(browser, base, articles):
         page.locator("#search").fill(query)
         page.locator("#search-results li a").first.wait_for(state="visible")
     page.locator("#search").fill("contactexcluded7x9")
-    page.wait_for_function("document.querySelectorAll('#search-results li a').length === 0 && document.querySelector('#search-results').textContent.trim().length > 0")
+    page.wait_for_function("document.querySelectorAll('#search-results li a').length === 0 && document.querySelector('#search-results').textContent.includes('沒有找到匹配內容')")
     page.locator("#search").fill("bodytokenqa")
     page.locator("#search-results li a").first.wait_for(state="visible")
     page.locator("#search-results li a").first.click()
