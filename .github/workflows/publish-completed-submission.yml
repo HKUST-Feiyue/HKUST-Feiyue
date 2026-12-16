@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Create Source App token
         id: app
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ vars.PUBLISH_APP_ID }}
           private-key: ${{ secrets.PUBLISH_APP_PRIVATE_KEY }}
@@ -38,11 +38,11 @@ jobs:
           ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: test "${ISSUE_AUTHOR,,}" = "${APP_SLUG,,}[bot]"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
@@ -82,7 +82,7 @@ jobs:
           gh issue comment "$ISSUE_NUMBER" --body "只有对应审核 Team 成员或组织 Owner 可以批准收录。"
       - name: Checkout for import
         if: ${{ github.event.action == 'closed' && github.event.issue.state_reason == 'completed' && steps.authorization.outputs.authorized == 'true' }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
